@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="BingDaily.App.CollectionScreen"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:BingDaily.App"
+    xmlns:vm="using:BingDaily.App.ViewModels"
+    IsTabStop="True" UseSystemFocusVisuals="False" PreviewKeyDown="OnPreviewKeyDown">
+
+    <Grid RowDefinitions="Auto,*" ColumnDefinitions="*,Auto">
+        <Grid Grid.ColumnSpan="2" Padding="16,12,16,8" ColumnDefinitions="*,Auto">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <TextBlock Text="Collection" Style="{ThemeResource SubtitleTextBlockStyle}" VerticalAlignment="Center" />
+                <TextBlock Text="{x:Bind ViewModel.Summary, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                <ProgressRing IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}" Width="20" Height="20" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <FontIcon Glyph="&#xE80A;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                <!-- Small pictures on the left, big ones on the right -->
+                <Slider x:Name="ColumnsSlider" Width="110" IsDirectionReversed="True" StepFrequency="1" SnapsTo="StepValues" ValueChanged="OnColumnsChanged" VerticalAlignment="Center"
+                        AutomationProperties.Name="Pictures per row" ToolTipService.ToolTip="How many pictures per row" />
+                <FontIcon Glyph="&#xE8B9;" FontSize="18" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <TextBox x:Name="SearchBox" PlaceholderText="Search (Ctrl+F)" AutomationProperties.Name="Search" Width="260" TextChanged="OnSearchChanged">
+                    <TextBox.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="F" Modifiers="Control" />
+                    </TextBox.KeyboardAccelerators>
+                </TextBox>
+                <ComboBox x:Name="YearBox" AutomationProperties.Name="Year" SelectionChanged="OnYearChosen" DropDownClosed="OnDropDownClosed" MinWidth="100" />
+                <ComboBox x:Name="CountryBox" AutomationProperties.Name="Country" SelectionChanged="OnCountryChosen" DropDownClosed="OnDropDownClosed" MinWidth="130" />
+                <ComboBox x:Name="SortBox" AutomationProperties.Name="Sort" SelectionChanged="OnSortChosen" DropDownClosed="OnDropDownClosed" MinWidth="150" />
+                <ToggleButton Content="Rejected" IsChecked="{x:Bind ViewModel.ShowsRejected, Mode=OneWay}" Click="OnRejectedClick" ToolTipService.ToolTip="Show what you rejected instead of what you saved" />
+            </StackPanel>
+        </Grid>
+
+        <TextBlock Grid.Row="1" Text="Nothing here." HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                   Visibility="{x:Bind local:Show.If(ViewModel.IsEmpty), Mode=OneWay}" />
+        <GridView x:Name="PictureGrid" Grid.Row="1" Padding="12,0,12,12" ItemsSource="{x:Bind ViewModel.Pictures, Mode=OneWay}" SelectionMode="None" IsItemClickEnabled="True"
+                  ItemClick="OnPictureClicked" SizeChanged="OnSizeChanged" ContainerContentChanging="OnContainerChanging" AutomationProperties.Name="Collection">
+            <GridView.ItemContainerTransitions>
+                <TransitionCollection />
+            </GridView.ItemContainerTransitions>
+            <GridView.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <ItemsWrapGrid Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+            </GridView.ItemsPanel>
+            <GridView.ItemContainerStyle>
+                <Style TargetType="GridViewItem" BasedOn="{StaticResource DefaultGridViewItemStyle}">
+                    <Setter Property="Margin" Value="4" />
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    <Setter Property="VerticalContentAlignment" Value="Stretch" />
+                </Style>
+            </GridView.ItemContainerStyle>
+            <GridView.ItemTemplate>
+                <DataTemplate x:DataType="vm:PictureViewModel">
+                    <Grid RowDefinitions="*,Auto" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="8"
+                          AutomationProperties.Name="{x:Bind Caption, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Caption, Mode=OneWay}">
+                        <Image local:FallbackImage.DecodeWidth="480" local:FallbackImage.Urls="{x:Bind ThumbnailUrls}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Grid Grid.Row="1" Height="60" Padding="10,4,6,6" RowDefinitions="*,Auto">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Text="{x:Bind Caption, Mode=OneWay}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                                <local:CopyButton Grid.Column="1" What="caption" Text="{x:Bind Caption, Mode=OneWay}" />
+                            </Grid>
+                            <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <TextBlock Text="{x:Bind FileText, Mode=OneWay}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                                <local:CountryTags Grid.Column="1" Countries="{x:Bind FileCountries}" MaxWidth="180" MaxHeight="22" />
+                            </Grid>
+                        </Grid>
+                    </Grid>
+                </DataTemplate>
+            </GridView.ItemTemplate>
+        </GridView>
+        <local:Timeline x:Name="Timeline" Grid.Row="1" Grid.Column="1" Margin="0,0,8,12" Periods="{x:Bind ViewModel.Periods, Mode=OneWay}" PeriodChosen="OnPeriodChosen" />
+    </Grid>
+</UserControl>

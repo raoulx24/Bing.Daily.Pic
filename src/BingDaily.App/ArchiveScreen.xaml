@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="BingDaily.App.ArchiveScreen"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:core="using:BingDaily.Core"
+    xmlns:local="using:BingDaily.App"
+    xmlns:vm="using:BingDaily.App.ViewModels"
+    IsTabStop="True" UseSystemFocusVisuals="False" PreviewKeyDown="OnPreviewKeyDown">
+
+    <Grid RowDefinitions="Auto,Auto,Auto,*">
+        <Grid Padding="16,12,16,8" ColumnDefinitions="*,Auto">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Command="{x:Bind ViewModel.NextMonthCommand}" AutomationProperties.Name="Newer month" ToolTipService.ToolTip="Newer month (Page Up)">
+                    <Button.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="Left" Modifiers="Menu" />
+                    </Button.KeyboardAccelerators>
+                    <FontIcon Glyph="&#xE76B;" FontSize="14" />
+                </Button>
+                <Button Command="{x:Bind ViewModel.PreviousMonthCommand}" AutomationProperties.Name="Older month" ToolTipService.ToolTip="Older month (Page Down)">
+                    <Button.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="Right" Modifiers="Menu" />
+                    </Button.KeyboardAccelerators>
+                    <FontIcon Glyph="&#xE76C;" FontSize="14" />
+                </Button>
+                <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{ThemeResource SubtitleTextBlockStyle}" VerticalAlignment="Center" Margin="8,0" />
+                <ProgressRing IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}" Width="20" Height="20" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <Button Content="Download…" Click="OnDownloadClick" ToolTipService.ToolTip="Finds the pictures you do not have, for this month or longer, and downloads them together" />
+                <ComboBox x:Name="YearBox" AutomationProperties.Name="Year" SelectionChanged="OnYearChosen" DropDownClosed="OnDropDownClosed" MinWidth="100" />
+                <ComboBox x:Name="CountryBox" AutomationProperties.Name="Country" SelectionChanged="OnCountryChosen" DropDownClosed="OnDropDownClosed" MinWidth="160">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="core:Market">
+                            <TextBlock Text="{x:Bind Name}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+            </StackPanel>
+        </Grid>
+
+        <StackPanel Grid.Row="1" Padding="16,0,16,8" Spacing="4">
+            <InfoBar IsOpen="{x:Bind ViewModel.HasProblem, Mode=OneWay}" Message="{x:Bind ViewModel.Problem, Mode=OneWay}" Severity="Warning" IsClosable="False" />
+            <TextBlock Text="{x:Bind ViewModel.Note, Mode=OneWay}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <Grid x:Name="Weekdays" Grid.Row="2" Margin="12,0" HorizontalAlignment="Left" ColumnDefinitions="*,*,*,*,*,*,*" />
+
+        <GridView x:Name="Calendar" Grid.Row="3" Padding="12,0,12,8" ItemsSource="{x:Bind ViewModel.Cells}" SelectionMode="None" IsItemClickEnabled="True"
+                  ItemClick="OnDayClicked" SizeChanged="OnSizeChanged" ContainerContentChanging="OnContainerChanging" AutomationProperties.Name="Days of the month">
+            <GridView.ItemContainerTransitions>
+                <TransitionCollection />
+            </GridView.ItemContainerTransitions>
+            <GridView.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="7" />
+                </ItemsPanelTemplate>
+            </GridView.ItemsPanel>
+            <GridView.ItemContainerStyle>
+                <Style TargetType="GridViewItem" BasedOn="{StaticResource DefaultGridViewItemStyle}">
+                    <Setter Property="Margin" Value="2" />
+                    <Setter Property="MinWidth" Value="0" />
+                    <Setter Property="MinHeight" Value="0" />
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    <Setter Property="VerticalContentAlignment" Value="Stretch" />
+                </Style>
+            </GridView.ItemContainerStyle>
+            <GridView.ItemTemplate>
+                <DataTemplate x:DataType="vm:ArchiveDayViewModel">
+                    <Grid Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="4" Visibility="{x:Bind local:Show.If(IsInMonth)}"
+                          AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Caption}">
+                        <Image local:FallbackImage.Urls="{x:Bind ThumbnailUrls}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"
+                               Opacity="{x:Bind ImageOpacity, Mode=OneWay}" />
+                        <Border Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" CornerRadius="4" Padding="6,2" Margin="6" HorizontalAlignment="Left" VerticalAlignment="Top">
+                            <TextBlock Text="{x:Bind DayNumber}" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                        </Border>
+                        <Border Background="{x:Bind local:ArchiveScreen.MarkBrush(IsOwned, HasNothing), Mode=OneWay}" CornerRadius="4" Padding="6,2" Margin="6"
+                                HorizontalAlignment="Left" VerticalAlignment="Bottom" Visibility="{x:Bind local:Show.IfText(Mark), Mode=OneWay}">
+                            <TextBlock Text="{x:Bind Mark, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorInverseBrush}" TextTrimming="CharacterEllipsis" />
+                        </Border>
+                    </Grid>
+                </DataTemplate>
+            </GridView.ItemTemplate>
+        </GridView>
+    </Grid>
+</UserControl>

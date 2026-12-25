@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="BingDaily.App/BingDaily.App.csproj" />
+  <Project Path="BingDaily.Core.Tests/BingDaily.Core.Tests.csproj" />
+  <Project Path="BingDaily.Core/BingDaily.Core.csproj" />
+</Solution>

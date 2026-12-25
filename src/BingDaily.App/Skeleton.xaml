@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="BingDaily.App.Skeleton"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    IsTabStop="False" AutomationProperties.Name="Loading description">
+    <UserControl.Resources>
+        <!-- Appears only after a moment, so that text which is there almost at once does not cause a flash. -->
+        <Storyboard x:Name="Pulse" BeginTime="0:0:0.25" RepeatBehavior="Forever" AutoReverse="True">
+            <DoubleAnimation Storyboard.TargetName="Lines" Storyboard.TargetProperty="Opacity" From="0.3" To="0.8" Duration="0:0:0.8" />
+        </Storyboard>
+    </UserControl.Resources>
+    <StackPanel x:Name="Lines" Spacing="8" Padding="0,4" Opacity="0">
+        <Border Height="12" CornerRadius="4" MaxWidth="1100" HorizontalAlignment="Stretch" Background="{ThemeResource ControlStrongFillColorDisabledBrush}" />
+        <Border Height="12" CornerRadius="4" MaxWidth="1100" HorizontalAlignment="Stretch" Background="{ThemeResource ControlStrongFillColorDisabledBrush}" />
+        <Border Height="12" CornerRadius="4" Width="420" HorizontalAlignment="Left" Background="{ThemeResource ControlStrongFillColorDisabledBrush}" />
+    </StackPanel>
+</UserControl>

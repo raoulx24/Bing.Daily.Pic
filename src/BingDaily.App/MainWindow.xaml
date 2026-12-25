@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="BingDaily.App.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:BingDaily.App"
+    Title="Bing Daily">
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+    <Grid RowDefinitions="*,Auto">
+        <NavigationView x:Name="Navigation" PaneDisplayMode="LeftCompact" OpenPaneLength="180" IsBackButtonVisible="Collapsed" IsSettingsVisible="False" SelectionChanged="OnScreenChosen" ItemInvoked="OnScreenInvoked">
+            <NavigationView.MenuItems>
+                <NavigationViewItem x:Name="DailyItem" Content="Daily" ToolTipService.ToolTip="Daily (Ctrl+1)">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE706;" />
+                    </NavigationViewItem.Icon>
+                    <NavigationViewItem.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="Number1" Modifiers="Control" Invoked="OnScreenShortcut" />
+                    </NavigationViewItem.KeyboardAccelerators>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="ArchiveItem" Content="Archive" ToolTipService.ToolTip="Archive (Ctrl+2)">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE787;" />
+                    </NavigationViewItem.Icon>
+                    <NavigationViewItem.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="Number2" Modifiers="Control" Invoked="OnScreenShortcut" />
+                    </NavigationViewItem.KeyboardAccelerators>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="CollectionItem" Content="Collection" ToolTipService.ToolTip="Collection (Ctrl+3)">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE8B9;" />
+                    </NavigationViewItem.Icon>
+                    <NavigationViewItem.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="Number3" Modifiers="Control" Invoked="OnScreenShortcut" />
+                    </NavigationViewItem.KeyboardAccelerators>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="NamesItem" Content="Names" ToolTipService.ToolTip="English names (Ctrl+4)">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xF2B7;" />
+                    </NavigationViewItem.Icon>
+                    <NavigationViewItem.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="Number4" Modifiers="Control" Invoked="OnScreenShortcut" />
+                    </NavigationViewItem.KeyboardAccelerators>
+                </NavigationViewItem>
+            </NavigationView.MenuItems>
+            <Grid x:Name="Screens" PointerPressed="OnPointerPressed" />
+        </NavigationView>
+        <local:PictureViewer x:Name="Viewer" />
+        <InfoBar x:Name="ErrorBar" VerticalAlignment="Top" Severity="Error" Title="Something went wrong" />
+        <!-- Always visible, also below a picture at full size -->
+        <TextBlock Grid.Row="1" Padding="16,3,16,5" HorizontalAlignment="Center" HorizontalTextAlignment="Center" TextWrapping="Wrap"
+                   Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                   Text="All images are © their respective owners, including Microsoft Bing and the credited photographers and agencies. All rights reserved." />
+    </Grid>
+</Window>

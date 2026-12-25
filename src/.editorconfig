@@ -1,0 +1,4 @@
+[BingDaily.App/**.cs]
+# Event handlers have to be async void. UiContext catches what they throw, so that it is logged and shown instead of ending the app.
+resharper_async_void_method_highlighting = none
+resharper_async_void_event_handler_method_highlighting = none

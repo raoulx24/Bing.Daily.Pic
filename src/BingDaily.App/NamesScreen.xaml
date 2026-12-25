@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="BingDaily.App.NamesScreen"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:BingDaily.App"
+    xmlns:vm="using:BingDaily.App.ViewModels"
+    IsTabStop="True" UseSystemFocusVisuals="False">
+
+    <Grid RowDefinitions="Auto,Auto,*">
+        <Grid Padding="16,12,16,8" ColumnDefinitions="*,Auto">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <TextBlock Text="Names" Style="{ThemeResource SubtitleTextBlockStyle}" VerticalAlignment="Center" />
+                <TextBlock Text="{x:Bind ViewModel.Summary, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <Button Content="Find Bing's titles" Click="OnFindTitlesClick" IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}"
+                        ToolTipService.ToolTip="Looks whether Bing showed the same pictures in English, too, and what they were called there" />
+                <SplitButton Content="Translate the rest" Click="OnTranslateClick" IsEnabled="{x:Bind ViewModel.CanTranslate, Mode=OneWay}"
+                             ToolTipService.ToolTip="With Azure Translator, for the names that have no suggestion yet">
+                    <SplitButton.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedRight">
+                            <MenuFlyoutItem Text="Azure key…" Click="OnKeyClick" />
+                        </MenuFlyout>
+                    </SplitButton.Flyout>
+                </SplitButton>
+                <Button Content="{x:Bind ViewModel.UndoText, Mode=OneWay}" Click="OnUndoClick" IsEnabled="{x:Bind ViewModel.CanUndo, Mode=OneWay}" />
+                <Button Content="{x:Bind ViewModel.RenameText, Mode=OneWay}" Click="OnRenameClick" IsEnabled="{x:Bind ViewModel.CanRename, Mode=OneWay}" Style="{ThemeResource AccentButtonStyle}"
+                        ToolTipService.ToolTip="Gives the ticked files their new names. The date and country stay." />
+            </StackPanel>
+        </Grid>
+
+        <Grid Grid.Row="1" Padding="28,0,16,8" ColumnDefinitions="Auto,Auto,*" ColumnSpacing="12">
+            <CheckBox x:Name="AllBox" IsChecked="{x:Bind ViewModel.AreAllChosen, Mode=OneWay}" Click="OnAllClick" MinWidth="0" AutomationProperties.Name="Tick all" ToolTipService.ToolTip="Tick all, or none" />
+            <ComboBox Grid.Column="1" x:Name="ListBox" AutomationProperties.Name="List" SelectionChanged="OnListChosen" MinWidth="200" />
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12">
+                <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="20" Height="20" />
+                <Button Content="Stop" Click="OnStopClick" Visibility="{x:Bind local:Show.If(ViewModel.IsSearching), Mode=OneWay}" />
+                <TextBlock Text="{x:Bind ViewModel.Message, Mode=OneWay}" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
+        </Grid>
+
+        <TextBlock Grid.Row="2" Text="{x:Bind ViewModel.EmptyText, Mode=OneWay}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                   Visibility="{x:Bind local:Show.If(ViewModel.IsEmpty), Mode=OneWay}" />
+        <ListView Grid.Row="2" Padding="12,0,12,12" ItemsSource="{x:Bind ViewModel.Names, Mode=OneWay}" SelectionMode="None" IsTabStop="False" AutomationProperties.Name="Names">
+            <ListView.ItemContainerTransitions>
+                <TransitionCollection />
+            </ListView.ItemContainerTransitions>
+            <ListView.ItemContainerStyle>
+                <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    <Setter Property="Padding" Value="4" />
+                    <Setter Property="IsTabStop" Value="False" />
+                </Style>
+            </ListView.ItemContainerStyle>
+            <ListView.ItemTemplate>
+                <DataTemplate x:DataType="vm:NameViewModel">
+                    <Grid ColumnDefinitions="Auto,Auto,2*,3*,100" ColumnSpacing="12" Padding="12,6" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                        <CheckBox IsChecked="{x:Bind IsChosen, Mode=TwoWay}" IsEnabled="{x:Bind CanBeChosen, Mode=OneWay}" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="Rename" />
+                        <Button Grid.Column="1" Padding="0" Width="142" Height="80" Click="OnPictureClick" AutomationProperties.Name="Show the picture" ToolTipService.ToolTip="Show the picture">
+                            <Image local:FallbackImage.DecodeWidth="160" local:FallbackImage.Urls="{x:Bind Picture.ThumbnailUrls}" Stretch="UniformToFill" />
+                        </Button>
+                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Text="{x:Bind OldName}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" IsTextSelectionEnabled="True" />
+                            <TextBlock Text="{x:Bind Origin}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                        <TextBox Grid.Column="3" Text="{x:Bind NewName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" VerticalAlignment="Center" MaxLength="150"
+                                 PlaceholderText="No suggestion yet" AutomationProperties.Name="New name" />
+                        <TextBlock Grid.Column="4" Text="{x:Bind Source, Mode=OneWay}" VerticalAlignment="Center" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </Grid>
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+    </Grid>
+</UserControl>

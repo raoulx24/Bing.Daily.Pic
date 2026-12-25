@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="BingDaily.App.DownloadScreen"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:BingDaily.App"
+    xmlns:vm="using:BingDaily.App.ViewModels"
+    IsTabStop="True" UseSystemFocusVisuals="False" PreviewKeyDown="OnPreviewKeyDown">
+
+    <Grid RowDefinitions="Auto,Auto,Auto,*">
+        <Grid Padding="16,12,16,8" ColumnDefinitions="*,Auto">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <Button Click="OnBackClick" AutomationProperties.Name="Back" ToolTipService.ToolTip="Back (Esc). A download goes on.">
+                    <FontIcon Glyph="&#xE72B;" FontSize="14" />
+                </Button>
+                <TextBlock Text="Download many" Style="{ThemeResource SubtitleTextBlockStyle}" VerticalAlignment="Center" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <Button Content="{x:Bind ViewModel.UndoText, Mode=OneWay}" Click="OnUndoClick" IsEnabled="{x:Bind ViewModel.CanUndo, Mode=OneWay}"
+                        ToolTipService.ToolTip="Moves the files of the last download to the recycle bin" />
+                <local:SaveSizeButton x:Name="SaveSizeButton" />
+                <Button Content="{x:Bind ViewModel.DownloadText, Mode=OneWay}" Click="OnDownloadClick" IsEnabled="{x:Bind ViewModel.CanDownload, Mode=OneWay}" Style="{ThemeResource AccentButtonStyle}" />
+            </StackPanel>
+        </Grid>
+
+        <StackPanel Grid.Row="1" Padding="16,0,16,8" Spacing="8">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="From" VerticalAlignment="Center" />
+                <local:MonthPicker x:Name="FromPicker" What="From" IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}" />
+                <TextBlock Text="to" VerticalAlignment="Center" />
+                <local:MonthPicker x:Name="ToPicker" What="To" IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}" />
+                <DropDownButton Content="Period" IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}">
+                    <DropDownButton.Flyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem Text="This month" Click="OnThisMonthClick" />
+                            <MenuFlyoutItem Text="This year" Click="OnThisYearClick" />
+                            <MenuFlyoutItem Text="Everything since 2010" Click="OnEverythingClick" />
+                        </MenuFlyout>
+                    </DropDownButton.Flyout>
+                </DropDownButton>
+                <DropDownButton Content="{x:Bind ViewModel.CountriesText, Mode=OneWay}" MinWidth="140" IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}" AutomationProperties.Name="Countries">
+                    <DropDownButton.Flyout>
+                        <Flyout>
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
+                                    <Button Content="All" Click="OnAllCountriesClick" />
+                                    <Button Content="None" Click="OnNoCountriesClick" />
+                                </StackPanel>
+                                <ItemsControl ItemsSource="{x:Bind ViewModel.Countries}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:CountryChoice">
+                                            <CheckBox Content="{x:Bind Market.Name}" IsChecked="{x:Bind IsChosen, Mode=TwoWay}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Flyout>
+                    </DropDownButton.Flyout>
+                </DropDownButton>
+                <CheckBox Content="Only days with nothing saved" IsChecked="{x:Bind ViewModel.OnlyEmptyDays, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}" Margin="8,0,0,0"
+                          ToolTipService.ToolTip="Fills the gaps: leaves out days from which you have a picture, from whatever country" />
+                <CheckBox Content="Also rejected ones" IsChecked="{x:Bind ViewModel.IncludeRejected, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}" />
+                <Button Content="Find what is missing" Click="OnSearchClick" IsEnabled="{x:Bind ViewModel.CanSearch, Mode=OneWay}" ToolTipService.ToolTip="Only looks; saves nothing" />
+            </StackPanel>
+            <TextBlock Text="{x:Bind ViewModel.Hint, Mode=OneWay}" Visibility="{x:Bind local:Show.IfText(ViewModel.Hint), Mode=OneWay}" Style="{ThemeResource CaptionTextBlockStyle}"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <Grid Grid.Row="2" Padding="16,0,16,8" MinHeight="40" ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="12">
+            <CheckBox x:Name="AllBox" IsChecked="{x:Bind ViewModel.AreAllChosen, Mode=OneWay}" Click="OnAllClick" MinWidth="0" Visibility="{x:Bind local:Show.If(ViewModel.HasItems), Mode=OneWay}"
+                      IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}" AutomationProperties.Name="Tick all" ToolTipService.ToolTip="Tick all, or none" />
+            <Button Grid.Column="1" Content="Stop" Click="OnStopClick" Visibility="{x:Bind local:Show.If(ViewModel.IsBusy), Mode=OneWay}" />
+            <ProgressBar Grid.Column="2" Width="200" VerticalAlignment="Center" Value="{x:Bind ViewModel.Progress, Mode=OneWay}" Visibility="{x:Bind local:Show.If(ViewModel.IsBusy), Mode=OneWay}" />
+            <TextBlock Grid.Column="3" Text="{x:Bind ViewModel.Message, Mode=OneWay}" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Message" />
+        </Grid>
+
+        <GridView Grid.Row="3" Padding="12,0,12,12" ItemsSource="{x:Bind ViewModel.Items, Mode=OneWay}" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnPictureClicked"
+                  AutomationProperties.Name="Missing pictures">
+            <GridView.ItemContainerTransitions>
+                <TransitionCollection />
+            </GridView.ItemContainerTransitions>
+            <GridView.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <ItemsWrapGrid Orientation="Horizontal" ItemWidth="288" ItemHeight="244" />
+                </ItemsPanelTemplate>
+            </GridView.ItemsPanel>
+            <GridView.ItemContainerStyle>
+                <Style TargetType="GridViewItem" BasedOn="{StaticResource DefaultGridViewItemStyle}">
+                    <Setter Property="Margin" Value="4" />
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    <Setter Property="VerticalContentAlignment" Value="Stretch" />
+                </Style>
+            </GridView.ItemContainerStyle>
+            <GridView.ItemTemplate>
+                <DataTemplate x:DataType="vm:DownloadItemViewModel">
+                    <Grid RowDefinitions="157,*" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="8" AutomationProperties.Name="{x:Bind Picture.Caption}">
+                        <Image local:FallbackImage.DecodeWidth="480" local:FallbackImage.Urls="{x:Bind Picture.ThumbnailUrls}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Border Style="{StaticResource OwnedPillStyle}" Margin="8" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="{x:Bind local:Show.If(Picture.IsOwned), Mode=OneWay}">
+                            <TextBlock Text="✓ Have it" Style="{StaticResource PillTextStyle}" />
+                        </Border>
+                        <Button Content="Same as one I know?" Click="OnSimilarClick" Tag="{x:Bind}" Margin="8" HorizontalAlignment="Center" VerticalAlignment="Bottom" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                                Visibility="{x:Bind local:Show.If(Picture.HasSimilar), Mode=OneWay}" ToolTipService.ToolTip="It is only downloaded after you say that it is another one" />
+                        <Grid Grid.Row="1" Padding="8,6" ColumnDefinitions="Auto,*" RowDefinitions="*,Auto" ColumnSpacing="8">
+                            <!-- Hidden rather than disabled: a click on a disabled one would open the picture -->
+                            <CheckBox Grid.RowSpan="2" IsChecked="{x:Bind IsChosen, Mode=TwoWay}" Visibility="{x:Bind local:Show.If(CanBeChosen), Mode=OneWay}" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="Download" />
+                            <TextBlock Grid.Column="1" Text="{x:Bind Picture.Caption}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Picture.Caption}" />
+                            <Grid Grid.Column="1" Grid.Row="1" ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                <TextBlock Text="{x:Bind DayText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="{x:Bind Picture.Countries}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind Picture.CountryNames}" Visibility="{x:Bind local:DownloadScreen.IfNoText(Problem), Mode=OneWay}" />
+                                <TextBlock Grid.Column="1" Text="Not downloaded" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource SystemFillColorCriticalBrush}" VerticalAlignment="Center"
+                                           ToolTipService.ToolTip="{x:Bind Problem, Mode=OneWay}" Visibility="{x:Bind local:Show.IfText(Problem), Mode=OneWay}" />
+                            </Grid>
+                        </Grid>
+                    </Grid>
+                </DataTemplate>
+            </GridView.ItemTemplate>
+        </GridView>
+    </Grid>
+</UserControl>
