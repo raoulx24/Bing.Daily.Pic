@@ -1,9 +1,11 @@
 using System.Runtime.InteropServices;
+using System.Windows.Input;
 using BingDaily.App.ViewModels;
 using BingDaily.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 
@@ -24,16 +26,28 @@ public sealed partial class CountryTags : Panel
         set => SetValue(CountriesProperty, value);
     }
 
+    public static readonly DependencyProperty HighlightedProperty = DependencyProperty.Register(
+        nameof(Highlighted), typeof(object), typeof(CountryTags), new PropertyMetadata(null, (d, _) => ((CountryTags)d).CreateTags()));
+
+    /// <summary>The market whose tag stands out, if it is among them.</summary>
+    public object? Highlighted
+    {
+        get => GetValue(HighlightedProperty);
+        set => SetValue(HighlightedProperty, value);
+    }
+
     private void CreateTags()
     {
         Children.Clear();
         foreach (var market in Countries as IEnumerable<Market> ?? [])
         {
-            var tag = new Border
+            var text = new TextBlock { Text = market.Code, Style = (Style)Application.Current.Resources["TagTextStyle"] };
+            var tag = new Border { Style = (Style)Application.Current.Resources["TagStyle"], Child = text };
+            if (market.Equals(Highlighted))
             {
-                Style = (Style)Application.Current.Resources["TagStyle"],
-                Child = new TextBlock { Text = market.Code, Style = (Style)Application.Current.Resources["TagTextStyle"] },
-            };
+                tag.Background = tag.BorderBrush = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
+                text.Foreground = (Brush)Application.Current.Resources["TextOnAccentFillColorPrimaryBrush"];
+            }
             ToolTipService.SetToolTip(tag, market.Name);
             Children.Add(tag);
         }
@@ -122,6 +136,67 @@ public sealed partial class SaveSizeButton : UserControl
     }
 }
 
+/// <summary>"Save 1080p": saves in the chosen size, and its arrow lets one choose the other.</summary>
+public sealed partial class SaveButton : UserControl
+{
+    public static readonly DependencyProperty CommandProperty = DependencyProperty.Register(
+        nameof(Command), typeof(ICommand), typeof(SaveButton), new PropertyMetadata(null, (d, e) => ((SaveButton)d)._button.Command = (ICommand?)e.NewValue));
+
+    private readonly SplitButton _button = new();
+    private readonly List<(SaveSize Size, RadioMenuFlyoutItem Item)> _items = [];
+
+    public SaveButton()
+    {
+        var menu = new MenuFlyout();
+        foreach (var size in Enum.GetValues<SaveSize>())
+        {
+            // No group name: every card has its own menu, and a group would be shared by them all.
+            var item = new RadioMenuFlyoutItem { Text = SaveSizeViewModel.GetText(size) + (size == SaveSize.FourK ? " (about 10 times larger files)" : "") };
+            item.GroupName = Guid.NewGuid().ToString();
+            item.Click += (_, _) =>
+            {
+                Choice?.Size = size;
+                Update(); // clicking the chosen one must not switch it off
+            };
+            _items.Add((size, item));
+            menu.Items.Add(item);
+        }
+        _button.Flyout = menu;
+        Content = _button;
+        IsTabStop = false;
+        VerticalAlignment = VerticalAlignment.Center;
+        // Only while on screen: the choice outlives the cards.
+        Loaded += (_, _) =>
+        {
+            Choice?.PropertyChanged -= OnChanged;
+            Choice?.PropertyChanged += OnChanged;
+            Update();
+        };
+        Unloaded += (_, _) => Choice?.PropertyChanged -= OnChanged;
+    }
+
+    /// <summary>The one choice of the app; set before any screen is made.</summary>
+    public static SaveSizeViewModel? Choice { get; set; }
+
+    public ICommand? Command
+    {
+        get => (ICommand?)GetValue(CommandProperty);
+        set => SetValue(CommandProperty, value);
+    }
+
+    private void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => Update();
+
+    private void Update()
+    {
+        if (Choice is not { } choice)
+            return;
+        _button.Content = "Save " + choice.Text;
+        foreach (var (size, item) in _items)
+            item.IsChecked = size == choice.Size;
+        AutomationProperties.SetName(_button, "Save " + choice.Text);
+    }
+}
+
 /// <summary>A small button that copies the text it stands next to; hidden when there is none.</summary>
 public sealed partial class CopyButton : UserControl
 {
@@ -185,56 +260,5 @@ public sealed partial class CopyButton : UserControl
     {
         ToolTipService.SetToolTip(_button, hint);
         AutomationProperties.SetName(_button, hint);
-    }
-}
-
-/// <summary>Chooses a month, with the year beside it.</summary>
-public sealed partial class MonthPicker : UserControl
-{
-    private readonly ComboBox _month = new() { MinWidth = 76 }, _year = new() { MinWidth = 84 };
-    private bool _isShowing;
-
-    public MonthPicker()
-    {
-        foreach (var name in System.Globalization.CultureInfo.InvariantCulture.DateTimeFormat.AbbreviatedMonthNames.Take(12))
-            _month.Items.Add(name);
-        _month.SelectionChanged += (_, _) => Choose();
-        _year.SelectionChanged += (_, _) => Choose();
-        Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { _month, _year } };
-        IsTabStop = false;
-        VerticalAlignment = VerticalAlignment.Center;
-    }
-
-    public event Action<DateOnly>? MonthChosen;
-
-    /// <summary>E.g. "From", for screen readers.</summary>
-    public string What
-    {
-        set
-        {
-            AutomationProperties.SetName(_month, value + " month");
-            AutomationProperties.SetName(_year, value + " year");
-        }
-    }
-
-    /// <summary>Newest first.</summary>
-    public void SetYears(int first, int last)
-    {
-        for (var year = last; year >= first; year--)
-            _year.Items.Add(year);
-    }
-
-    public void Show(DateOnly month)
-    {
-        _isShowing = true;
-        _month.SelectedIndex = month.Month - 1;
-        _year.SelectedItem = month.Year;
-        _isShowing = false;
-    }
-
-    private void Choose()
-    {
-        if (!_isShowing && _month.SelectedIndex >= 0 && _year.SelectedItem is int year)
-            MonthChosen?.Invoke(new DateOnly(year, _month.SelectedIndex + 1, 1));
     }
 }

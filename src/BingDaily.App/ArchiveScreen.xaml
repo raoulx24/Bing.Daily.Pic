@@ -8,6 +8,34 @@
     xmlns:vm="using:BingDaily.App.ViewModels"
     IsTabStop="True" UseSystemFocusVisuals="False" PreviewKeyDown="OnPreviewKeyDown">
 
+    <UserControl.Resources>
+        <!-- All pictures of a day, in the order of the dots -->
+        <DataTemplate x:Key="DayTip" x:DataType="vm:ArchiveDayViewModel">
+            <StackPanel>
+                <TextBlock Text="{x:Bind Caption}" TextWrapping="Wrap" Visibility="{x:Bind local:Show.IfNot(HasPictures), Mode=OneWay}" />
+                <ItemsControl ItemsSource="{x:Bind Pictures, Mode=OneWay}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ArchivePictureViewModel">
+                            <Grid ColumnDefinitions="128,264" ColumnSpacing="12" Margin="0,4">
+                                <Border Height="72" CornerRadius="4" VerticalAlignment="Top" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                                    <Image local:FallbackImage.DecodeWidth="128" local:FallbackImage.Urls="{x:Bind ThumbnailUrls}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel Grid.Column="1" Spacing="4">
+                                    <TextBlock Text="{x:Bind Caption}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <local:PictureDot IsOwned="{x:Bind IsOwned}" IsRejected="{x:Bind IsRejected}" IsCurrent="{x:Bind IsCurrent}" />
+                                        <TextBlock Text="{x:Bind StateText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </StackPanel>
+                                    <local:CountryTags Countries="{x:Bind Countries}" Highlighted="{x:Bind Country}" />
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </DataTemplate>
+    </UserControl.Resources>
+
     <Grid RowDefinitions="Auto,Auto,Auto,*">
         <Grid Padding="16,12,16,8" ColumnDefinitions="*,Auto">
             <StackPanel Orientation="Horizontal" Spacing="8">
@@ -68,15 +96,30 @@
             <GridView.ItemTemplate>
                 <DataTemplate x:DataType="vm:ArchiveDayViewModel">
                     <Grid Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="4" Visibility="{x:Bind local:Show.If(IsInMonth)}"
-                          AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Caption}">
+                          AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}">
+                        <ToolTipService.ToolTip>
+                            <ToolTip Content="{x:Bind}" ContentTemplate="{StaticResource DayTip}" MaxWidth="440" />
+                        </ToolTipService.ToolTip>
                         <Image local:FallbackImage.Urls="{x:Bind ThumbnailUrls}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"
                                Opacity="{x:Bind ImageOpacity, Mode=OneWay}" />
                         <Border Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" CornerRadius="4" Padding="6,2" Margin="6" HorizontalAlignment="Left" VerticalAlignment="Top">
                             <TextBlock Text="{x:Bind DayNumber}" Style="{ThemeResource BodyStrongTextBlockStyle}" />
                         </Border>
-                        <Border Background="{x:Bind local:ArchiveScreen.MarkBrush(IsOwned, HasNothing), Mode=OneWay}" CornerRadius="4" Padding="6,2" Margin="6"
-                                HorizontalAlignment="Left" VerticalAlignment="Bottom" Visibility="{x:Bind local:Show.IfText(Mark), Mode=OneWay}">
-                            <TextBlock Text="{x:Bind Mark, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorInverseBrush}" TextTrimming="CharacterEllipsis" />
+                        <!-- A dot for each different picture of the day. Always light on dark, because they lie on the picture. -->
+                        <Border RequestedTheme="Dark" Background="#66000000" CornerRadius="4" Padding="6,4,6,3" Margin="6" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                Visibility="{x:Bind local:Show.If(HasPictures), Mode=OneWay}">
+                            <ItemsControl ItemsSource="{x:Bind Pictures, Mode=OneWay}" IsTabStop="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" Spacing="6" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:ArchivePictureViewModel">
+                                        <local:PictureDot IsOwned="{x:Bind IsOwned}" IsRejected="{x:Bind IsRejected}" IsCurrent="{x:Bind IsCurrent}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </Border>
                     </Grid>
                 </DataTemplate>

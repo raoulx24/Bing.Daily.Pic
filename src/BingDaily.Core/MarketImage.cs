@@ -13,6 +13,9 @@ public sealed record MarketImage(
     string? BingId,
     Uri? ArchiveUrl)
 {
+    /// <summary>A small copy on another site, for images that their own source has only in full size. Not remembered in the history.</summary>
+    public Uri? SmallUrl { get; init; }
+
     /// <summary>Identifies the published image. Different keys may still be the same picture.</summary>
     public string Key => BingId ?? ArchiveUrl?.AbsoluteUri
         ?? throw new InvalidOperationException("An image needs a Bing id or an archive URL.");

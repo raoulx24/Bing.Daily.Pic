@@ -41,13 +41,13 @@ public sealed partial class MainWindow
 
     public async Task StartAsync(DayScreenViewModel daily, DayScreenViewModel detail, ArchiveScreenViewModel archive, CollectionScreenViewModel collection, NamesScreenViewModel names, DownloadScreenViewModel download, SaveSizeViewModel saveSize)
     {
-        Viewer.SaveSizeChoice = saveSize;
-        _daily = new DayScreen(daily, Viewer, saveSize);
+        SaveButton.Choice = saveSize;
+        _daily = new DayScreen(daily, Viewer);
         _archive = new ArchiveScreen(archive);
         _archive.DayRequested += OpenDetail;
         _collection = new CollectionScreen(collection, Viewer);
         _names = new NamesScreen(names, Viewer);
-        _detail = new DayScreen(detail, Viewer, saveSize, isDetail: true);
+        _detail = new DayScreen(detail, Viewer, isDetail: true);
         _detail.BackRequested += CloseTop;
         _download = new DownloadScreen(download, Viewer);
         _download.BackRequested += CloseTop;

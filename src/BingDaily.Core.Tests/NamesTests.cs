@@ -147,6 +147,46 @@ public sealed class NamesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_new_file_does_not_inherit_the_renames_of_a_deleted_one()
+    {
+        Write("2021.04.04 JP.城.jpg", 1);
+        await IndexAsync();
+        var renamer = new PictureRenamer(_library, _pictures.Path);
+        renamer.Apply([(_library.GetFiles()[0], "Fort")]);
+        renamer.Apply([(_library.GetFiles()[0], "Castle")]);
+        Assert.True(Assert.Single(_library.GetFiles()).IsRenamed);
+
+        File.Delete(_pictures.File("2021.04.04 JP.Castle.jpg"));
+        await IndexAsync();
+        Assert.Empty(_library.GetLastRenames().Renames); // the step before is forgotten, too
+
+        Write("2021.04.04 JP.Castle.jpg", 2);
+        await IndexAsync();
+        Assert.False(Assert.Single(_library.GetFiles()).IsRenamed);
+        Assert.Equal(0, renamer.UndoLast().Renamed);
+        Assert.Equal(["2021.04.04 JP.Castle.jpg"], FileNames());
+    }
+
+    [Fact]
+    public async Task Deleting_a_file_with_a_former_name_of_another_keeps_the_renames_of_that()
+    {
+        Write("2021.04.04 JP.城.jpg", 1);
+        await IndexAsync();
+        var renamer = new PictureRenamer(_library, _pictures.Path);
+        renamer.Apply([(_library.GetFiles()[0], "Fort")]);
+        renamer.Apply([(_library.GetFiles()[0], "Castle")]);
+
+        Write("2021.04.04 JP.Fort.jpg", 2);
+        await IndexAsync();
+        File.Delete(_pictures.File("2021.04.04 JP.Fort.jpg"));
+        await IndexAsync();
+
+        Assert.Equal(1, renamer.UndoLast().Renamed);
+        Assert.Equal(1, renamer.UndoLast().Renamed);
+        Assert.Equal(["2021.04.04 JP.城.jpg"], FileNames());
+    }
+
+    [Fact]
     public async Task Opens_a_database_from_before_there_were_renames()
     {
         Write("2021.04.04 JP.城.jpg", 1);
@@ -216,6 +256,52 @@ public sealed class NamesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_renamed_file_is_not_listed_again_until_that_is_undone()
+    {
+        Write("2020.04.12 DE.Junge Wildkaninchen.jpg", 1);
+        await IndexAsync();
+        var (screen, _) = CreateScreen();
+        await screen.ShowAsync();
+        Assert.Single(screen.Names).NewName = "Young wild rabbits"; // nothing in it tells that it is English
+        await screen.RenameAsync();
+        Assert.Empty(screen.Names);
+
+        (screen, _) = CreateScreen(); // the app was started again
+        await screen.ShowAsync();
+        Assert.Empty(screen.Names);
+        Assert.False(screen.CanTranslate);
+
+        await screen.UndoAsync();
+        Assert.Equal("Junge Wildkaninchen", Assert.Single(screen.Names).OldName);
+    }
+
+    [Fact]
+    public async Task A_name_that_the_translation_does_not_change_is_not_sent_again()
+    {
+        Write("2020.05.31 FR.Red Foxes, France.jpg", 1);
+        Write("2020.06.01 FR.Renards.jpg", 2);
+        await IndexAsync();
+        _azure.Translate = text => text == "Renards" ? "Foxes" : text;
+        var (screen, _) = CreateScreen();
+        screen.SetAccount("key", "x");
+        await screen.ShowAsync();
+        Assert.Equal(2, screen.Names.Count);
+        Assert.True(await screen.TranslateAsync());
+        Assert.Contains("1 stay as they are", screen.Message);
+        Assert.Equal(["no change", "translated"], screen.Names.Select(n => n.Source).Order());
+        await screen.RenameAsync();
+        Assert.Empty(screen.Names);
+        screen.List = NamesScreenViewModel.Better;
+        Assert.Empty(screen.Names); // no change is not a better title
+
+        (screen, _) = CreateScreen(); // the app was started again
+        await screen.ShowAsync();
+        Assert.Empty(screen.Names);
+        Assert.False(screen.CanTranslate);
+        Assert.Single(_azure.Requests);
+    }
+
+    [Fact]
     public async Task A_wrong_key_is_asked_for_again_and_other_problems_are_told()
     {
         Write("2021.04.04 JP.城.jpg", 1);
@@ -277,7 +363,7 @@ public sealed class NamesTests : IDisposable
             : url.EndsWith("other.jpg") ? TestPictures.Create(99, 1366, 768, 70) : null);
         var downloader = new ImageDownloader(http.Client());
         var archive = new ArchiveSource(http.Client(), _data.File("cache"), _clock);
-        var days = new DayService(new DayCatalog(new BingSource(http.Client()), archive, _clock), downloader, _library);
+        var days = new DayService(new DayCatalog(new BingSource(http.Client()), archive, new PeapixSource(http.Client(), _data.File("cache")), _clock), downloader, _library);
         return (new NamesScreenViewModel(_library, new PictureSaver(_library, downloader, _pictures.Path), new PictureRenamer(_library, _pictures.Path),
             new EnglishTitles(archive, days, _library, _clock), new AzureTranslator(new HttpClient(_azure)), _accounts, _pictures.Path), http);
     }
@@ -303,6 +389,7 @@ public sealed class NamesTests : IDisposable
     private sealed class FakeAzure : HttpMessageHandler
     {
         public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
+        public Func<string, string> Translate { get; set; } = text => "EN " + text;
         public List<(string Url, string Key, string Region, string Body)> Requests { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -311,7 +398,7 @@ public sealed class NamesTests : IDisposable
             Requests.Add((request.RequestUri!.AbsoluteUri, request.Headers.GetValues("Ocp-Apim-Subscription-Key").Single(), request.Headers.GetValues("Ocp-Apim-Subscription-Region").Single(), body));
             var texts = System.Text.Json.JsonDocument.Parse(body).RootElement.EnumerateArray().Select(e => e.GetProperty("Text").GetString());
             var answer = Status == HttpStatusCode.OK
-                ? System.Text.Json.JsonSerializer.Serialize(texts.Select(t => new { translations = new[] { new { text = "EN " + t, to = "en" } } }))
+                ? System.Text.Json.JsonSerializer.Serialize(texts.Select(t => new { translations = new[] { new { text = Translate(t!), to = "en" } } }))
                 : """{"error":{"code":1,"message":"Details."}}""";
             return new HttpResponseMessage(Status) { Content = new StringContent(answer, Encoding.UTF8, "application/json") };
         }

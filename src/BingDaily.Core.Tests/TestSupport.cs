@@ -85,7 +85,17 @@ public sealed class UiThread : SynchronizationContext
 {
     private readonly System.Collections.Concurrent.BlockingCollection<(SendOrPostCallback, object?)> _queue = [];
 
-    public override void Post(SendOrPostCallback callback, object? state) => _queue.Add((callback, state));
+    public override void Post(SendOrPostCallback callback, object? state)
+    {
+        try
+        {
+            _queue.Add((callback, state));
+        }
+        catch (InvalidOperationException)
+        {
+            // Something that the test did not wait for, such as counting again, ended after it.
+        }
+    }
 
     public static Task Run(Func<Task> test) => Task.Factory.StartNew(() =>
     {

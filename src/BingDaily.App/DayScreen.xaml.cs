@@ -22,15 +22,13 @@ public sealed partial class DayScreen
 
     public event Action? BackRequested;
 
-    public DayScreen(DayScreenViewModel viewModel, PictureViewer viewer, SaveSizeViewModel saveSize, bool isDetail = false)
+    public DayScreen(DayScreenViewModel viewModel, PictureViewer viewer, bool isDetail = false)
     {
         IsDetail = isDetail;
         ViewModel = viewModel;
         _viewer = viewer;
         InitializeComponent();
-        SaveSize.Choice = saveSize;
         PageFocus.KeepOn(this);
-        DayPicker.MinDate = ToOffset(DayScreenViewModel.FirstDay);
         ViewModel.Pictures.CollectionChanged += (_, _) =>
         {
             if (_isViewing)
@@ -77,15 +75,6 @@ public sealed partial class DayScreen
         Focus(FocusState.Programmatic); // for the arrow keys
         await ViewModel.GoToAsync(day.Date);
         button.IsChecked = day.IsCurrent;
-    }
-
-    private async void OnDayPicked(CalendarDatePicker sender, CalendarDatePickerDateChangedEventArgs e)
-    {
-        if (e.NewDate is not { } date)
-            return;
-        sender.Date = null; // the title shows the day; this is only for jumping
-        Focus(FocusState.Programmatic);
-        await ViewModel.GoToAsync(DateOnly.FromDateTime(date.LocalDateTime));
     }
 
     private void OnTodayShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
@@ -147,8 +136,6 @@ public sealed partial class DayScreen
         (PictureGrid.ContainerFromItem(picture) as Control)?.Focus(FocusState.Programmatic); // shows a box only after a key, not after a click
     }
 
-    private static DateTimeOffset ToOffset(DateOnly date) => new(date.ToDateTime(new TimeOnly(12, 0)));
-
     // ---- Pictures
 
     private void OnSelectionChanged(object sender, SelectionChangedEventArgs e) =>
@@ -175,7 +162,7 @@ public sealed partial class DayScreen
 
     private void OnGridKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.OriginalSource is ButtonBase || Keys.IsDown(VirtualKey.Control) || Keys.IsDown(VirtualKey.Menu))
+        if (e.OriginalSource is ButtonBase or SplitButton ||Keys.IsDown(VirtualKey.Control) || Keys.IsDown(VirtualKey.Menu))
             return;
 
         var focused = (e.OriginalSource as GridViewItem)?.Content as PictureViewModel;
@@ -203,10 +190,11 @@ public sealed partial class DayScreen
             picture.ToggleRejectedCommand.Execute(null);
     }
 
-    private async void OnSimilarClick(object sender, RoutedEventArgs e)
+    private async void OnSimilarAnswered(object? sender, bool isSame)
     {
-        var picture = (PictureViewModel)((FrameworkElement)sender).Tag;
-        if (await SimilarQuestion.AskAsync(XamlRoot, picture) is { } isSame)
+        if (((SimilarSplit)sender!).Picture is PictureViewModel picture)
             await ViewModel.AnswerSimilarAsync(picture, isSame);
     }
+
+    private void OnSimilarClick(object sender, RoutedEventArgs e) => ((PictureViewModel)((FrameworkElement)sender).Tag).AskSimilar(isLater: false);
 }

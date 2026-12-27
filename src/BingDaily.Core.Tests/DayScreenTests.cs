@@ -34,7 +34,7 @@ public sealed class DayScreenTests : IDisposable
             }
             return url.EndsWith(".json") ? "[]"u8.ToArray() : null;
         });
-        var catalog = new DayCatalog(new BingSource(_http.Client()), new ArchiveSource(_http.Client(), _data.Path, _clock), _clock);
+        var catalog = new DayCatalog(new BingSource(_http.Client()), new ArchiveSource(_http.Client(), _data.Path, _clock), new PeapixSource(_http.Client(), _data.Path), _clock);
         var downloader = new ImageDownloader(_http.Client());
         _screen = new DayScreenViewModel(new DayService(catalog, downloader, _library), catalog, _library,
             new PictureSaver(_library, downloader, _pictures.Path), _pictures.Path, _clock);
@@ -88,6 +88,27 @@ public sealed class DayScreenTests : IDisposable
     }
 
     [Fact]
+    public async Task The_daily_screen_goes_back_as_far_as_bing_and_others_to_2010()
+    {
+        var clock = new FakeClock(_clock.Now);
+        var downloader = new ImageDownloader(_http.Client());
+        var catalog = new DayCatalog(new BingSource(_http.Client()), new ArchiveSource(_http.Client(), _data.Path, clock), new PeapixSource(_http.Client(), _data.Path), clock);
+        var daily = new DayScreenViewModel(new DayService(catalog, downloader, _library), catalog, _library,
+            new PictureSaver(_library, downloader, _pictures.Path), _pictures.Path, clock, onlyRecent: true);
+        await daily.StartAsync();
+        await daily.GoToAsync(new DateOnly(2013, 6, 1));
+        Assert.Equal((new DateOnly(2026, 12, 11), false), (daily.Date, daily.PreviousDayCommand.CanExecute(null)));
+        Assert.Equal(daily.RecentDays[^1].Date, daily.Date);
+
+        clock.Now += TimeSpan.FromDays(1); // the day on screen is now too old
+        await daily.ResumeAsync();
+        Assert.Equal((new DateOnly(2026, 12, 12), daily.RecentDays[^1].Date), (daily.Date, daily.Date));
+
+        await _screen.GoToAsync(new DateOnly(2000, 1, 1));
+        Assert.Equal(DayScreenViewModel.FirstDay, _screen.Date);
+    }
+
+    [Fact]
     public async Task Saving_the_selection_marks_pictures_and_day()
     {
         await _screen.GoToAsync(new DateOnly(2026, 12, 24));
@@ -110,7 +131,7 @@ public sealed class DayScreenTests : IDisposable
             : url.Contains("HPImageArchive") ? "{}"u8.ToArray() : url.EndsWith(".json") ? "[]"u8.ToArray()
             : url.Contains("OHR.Tight") ? TestPictures.Crop(TestPictures.Create(5, 960, 540), 0.1f, 0.05f, 0.8f) : null);
         using var data = new TempFolder();
-        var catalog = new DayCatalog(new BingSource(http.Client()), new ArchiveSource(http.Client(), data.Path, _clock), _clock);
+        var catalog = new DayCatalog(new BingSource(http.Client()), new ArchiveSource(http.Client(), data.Path, _clock), new PeapixSource(http.Client(), data.Path), _clock);
         var downloader = new ImageDownloader(http.Client());
         using var crops = new CropFinder(_library, _pictures.Path, data.File("previews.db"));
         var screen = new DayScreenViewModel(new DayService(catalog, downloader, _library, crops), catalog, _library,

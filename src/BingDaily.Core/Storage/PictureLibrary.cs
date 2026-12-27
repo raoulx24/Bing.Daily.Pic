@@ -10,6 +10,12 @@ public sealed record LibraryFile(string Path, long Size, DateTime ModifiedUtc, i
 {
     /// <summary>The user gave it its present name with this app.</summary>
     public bool IsRenamed { get; init; }
+
+    /// <summary>The translation of its name was the same, so there is nothing to translate.</summary>
+    public bool IsNameEnglish { get; init; }
+
+    /// <summary>The name need not be looked at again, whatever language it seems to be in.</summary>
+    public bool IsNameSettled => IsRenamed || IsNameEnglish;
 }
 
 public sealed record PictureStatus(long PictureId, DateTimeOffset? RejectedAt, IReadOnlyList<LibraryFile> Files)
@@ -52,6 +58,14 @@ public sealed class PictureLibrary : IDisposable
             _connection.Open();
             Execute("PRAGMA journal_mode = WAL");
             CreateSchema();
+            // Not worth a new version, which older copies of the app would refuse: they can do without it.
+            Execute("""
+                CREATE TABLE IF NOT EXISTS similar_pictures (
+                    picture_id INTEGER PRIMARY KEY REFERENCES pictures ON DELETE CASCADE,
+                    known_id INTEGER NOT NULL REFERENCES pictures ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS english_names (path TEXT PRIMARY KEY COLLATE NOCASE) WITHOUT ROWID;
+                """);
             LoadFingerprints();
         }
         catch
@@ -125,6 +139,7 @@ public sealed class PictureLibrary : IDisposable
                     UPDATE OR IGNORE fingerprints SET picture_id = $keep WHERE picture_id = $other;
                     UPDATE appearances SET picture_id = $keep WHERE picture_id = $other;
                     UPDATE files SET picture_id = $keep WHERE picture_id = $other;
+                    UPDATE similar_pictures SET known_id = $keep WHERE known_id = $other AND picture_id <> $keep;
                     UPDATE pictures SET rejected_at = coalesce(rejected_at, (SELECT rejected_at FROM pictures WHERE id = $other)) WHERE id = $keep;
                     INSERT OR IGNORE INTO different_pictures (a, b)
                         SELECT min($keep, x), max($keep, x)
@@ -146,9 +161,32 @@ public sealed class PictureLibrary : IDisposable
         lock (_lock)
         {
             var (a, b) = Pair(firstId, secondId);
-            Execute("INSERT OR IGNORE INTO different_pictures (a, b) VALUES ($a, $b)", ("$a", a), ("$b", b));
+            Execute("""
+                INSERT OR IGNORE INTO different_pictures (a, b) VALUES ($a, $b);
+                DELETE FROM similar_pictures WHERE picture_id = $a AND known_id = $b OR picture_id = $b AND known_id = $a;
+                """, ("$a", a), ("$b", b));
             _different.Add((a, b));
         }
+    }
+
+    /// <summary>Remembers that the user has to say whether a picture is the same as a known one, or with null that there is nothing to ask.</summary>
+    public void RememberSimilar(long pictureId, long? knownId)
+    {
+        lock (_lock)
+        {
+            if (knownId is { } known)
+                Execute("INSERT OR REPLACE INTO similar_pictures (picture_id, known_id) VALUES ($id, $known)", ("$id", pictureId), ("$known", known));
+            else
+                Execute("DELETE FROM similar_pictures WHERE picture_id = $id", ("$id", pictureId));
+        }
+    }
+
+    /// <summary>The known picture that the user has to compare this one with, or null. Known means that it is still saved or rejected.</summary>
+    public PictureStatus? FindSimilar(long pictureId)
+    {
+        lock (_lock)
+            return Query("SELECT known_id FROM similar_pictures WHERE picture_id = $id", r => (long?)r.GetInt64(0), ("$id", pictureId)).FirstOrDefault() is { } known
+                && !AreDifferent(known, pictureId) && FindStatus(known) is { } status && (status.IsOwned || status.IsRejected) ? status : null;
     }
 
     public bool AreDifferent(long firstId, long secondId)
@@ -200,6 +238,22 @@ public sealed class PictureLibrary : IDisposable
     {
         lock (_lock)
             return QueryAppearances("WHERE picture_id = $id", ("$id", pictureId)).Select(a => a.Image).ToList();
+    }
+
+    /// <summary>
+    /// What is known to have been shown in a period, whether each picture is still missing, neither saved nor rejected,
+    /// and whether it looks like a known one, so that the user has to decide about it.
+    /// </summary>
+    public IReadOnlyList<(string Market, DateOnly Date, long PictureId, bool IsMissing, bool IsUnsure)> GetShown(DateOnly from, DateOnly to)
+    {
+        lock (_lock)
+            return Query("""
+                SELECT a.market, a.date, a.picture_id, p.rejected_at IS NULL AND a.picture_id NOT IN (SELECT picture_id FROM files),
+                    a.picture_id IN (SELECT s.picture_id FROM similar_pictures s JOIN pictures k ON k.id = s.known_id
+                        WHERE k.rejected_at IS NOT NULL OR k.id IN (SELECT picture_id FROM files))
+                FROM appearances a JOIN pictures p ON p.id = a.picture_id WHERE a.date BETWEEN $from AND $to
+                """, r => (r.GetString(0), DateOnly.ParseExact(r.GetString(1), "yyyy-MM-dd", CultureInfo.InvariantCulture), r.GetInt64(2), r.GetInt64(3) != 0, r.GetInt64(4) != 0),
+                ("$from", Format(from)), ("$to", Format(to)));
     }
 
     /// <summary>All pictures that are saved or rejected, with where they were shown.</summary>
@@ -286,12 +340,25 @@ public sealed class PictureLibrary : IDisposable
         }
     }
 
-    /// <summary>Forgets that the file exists; does not touch the file itself.</summary>
+    /// <summary>
+    /// Forgets that the file exists, with all names it had; does not touch the file itself. Otherwise another file that gets
+    /// the same name later would count as renamed, and an undo would give it the old name of this one.
+    /// </summary>
     public void RemoveFile(string path)
     {
         lock (_lock)
         {
-            Execute("DELETE FROM files WHERE path = $path; DELETE FROM downloads WHERE path = $path", ("$path", path));
+            // A name that a later rename started from belongs to the history of a file that is now called something else.
+            Execute("""
+                DELETE FROM files WHERE path = $path;
+                DELETE FROM downloads WHERE path = $path;
+                WITH RECURSIVE history (batch, new_path, old_path) AS (
+                    SELECT batch, new_path, old_path FROM renames r WHERE new_path = $path
+                        AND NOT EXISTS (SELECT 1 FROM renames later WHERE later.old_path = r.new_path COLLATE NOCASE AND later.batch > r.batch)
+                    UNION
+                    SELECT r.batch, r.new_path, r.old_path FROM history h JOIN renames r ON r.new_path = h.old_path AND r.batch < h.batch)
+                DELETE FROM renames WHERE (batch, new_path) IN (SELECT batch, new_path FROM history);
+                """, ("$path", path));
             _version++;
         }
     }
@@ -335,6 +402,21 @@ public sealed class PictureLibrary : IDisposable
     {
         lock (_lock)
             Execute("DELETE FROM renames WHERE batch = $batch AND new_path = $new", ("$batch", batch), ("$new", newPath));
+    }
+
+    /// <summary>
+    /// Notes that these names are in English already, so that they are not translated again. That is about the name, not
+    /// the file: it stays true when the file is deleted, and another one gets the same name.
+    /// </summary>
+    public void NoteEnglishNames(IReadOnlyList<string> paths)
+    {
+        lock (_lock)
+        {
+            using var transaction = _connection.BeginTransaction();
+            foreach (var path in paths)
+                Execute("INSERT OR IGNORE INTO english_names (path) VALUES ($path)", ("$path", path));
+            transaction.Commit();
+        }
     }
 
     /// <summary>What was renamed last and not undone; batch 0 when there is nothing.</summary>
@@ -479,10 +561,10 @@ public sealed class PictureLibrary : IDisposable
     }
 
     private List<LibraryFile> QueryFiles(string filter, params (string, object?)[] parameters) =>
-        Query("SELECT path, size, modified_at, width, height, market, date, EXISTS (SELECT 1 FROM renames WHERE new_path = path) FROM files " + filter,
+        Query("SELECT path, size, modified_at, width, height, market, date, EXISTS (SELECT 1 FROM renames WHERE new_path = path), EXISTS (SELECT 1 FROM english_names e WHERE e.path = files.path) FROM files " + filter,
             r => new LibraryFile(r.GetString(0), r.GetInt64(1), new DateTime(r.GetInt64(2), DateTimeKind.Utc), r.GetInt32(3), r.GetInt32(4),
                 r.IsDBNull(5) ? null : Markets.Find(r.GetString(5)),
-                r.IsDBNull(6) ? null : DateOnly.ParseExact(r.GetString(6), "yyyy-MM-dd", CultureInfo.InvariantCulture)) { IsRenamed = r.GetBoolean(7) },
+                r.IsDBNull(6) ? null : DateOnly.ParseExact(r.GetString(6), "yyyy-MM-dd", CultureInfo.InvariantCulture)) { IsRenamed = r.GetBoolean(7), IsNameEnglish = r.GetBoolean(8) },
             parameters);
 
     private static (long, long) Pair(long x, long y) => (Math.Min(x, y), Math.Max(x, y));

@@ -4,7 +4,6 @@ using BingDaily.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 using Windows.System;
 
 namespace BingDaily.App;
@@ -56,10 +55,6 @@ public sealed partial class ArchiveScreen
             }
         };
     }
-
-    /// <summary>Green for what is in the collection, amber for days with nothing, grey for the rest.</summary>
-    public static Brush MarkBrush(bool isOwned, bool hasNothing) => (Brush)Application.Current.Resources[
-        isOwned ? "SystemFillColorSuccessBrush" : hasNothing ? "SystemFillColorCautionBrush" : "SystemFillColorNeutralBrush"];
 
     private void ShowChoices()
     {

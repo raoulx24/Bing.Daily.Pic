@@ -1,7 +1,8 @@
 namespace BingDaily.Core.Storage;
 
-/// <param name="Problem">Why it could not be saved, or null.</param>
-public sealed record BulkResult(BulkPicture Picture, string? Problem);
+/// <param name="Problem">Why it could not be saved, in a few words, or null.</param>
+/// <param name="Details">The same with every address that was tried.</param>
+public sealed record BulkResult(BulkPicture Picture, string? Problem, string? Details = null);
 
 /// <summary>Saves many pictures, and remembers which files came from it, so that they can be removed together.</summary>
 /// <param name="recycle">Moves a file, given by its full path, to the recycle bin.</param>
@@ -29,7 +30,7 @@ public sealed class BulkSaver(PictureLibrary library, PictureSaver saver, string
             }
             catch (PictureUnavailableException e)
             {
-                progress.Report(new BulkResult(picture, e.Message.Split('\n')[0]));
+                progress.Report(new BulkResult(picture, e.Reason, e.Message));
                 if (Interlocked.Increment(ref problemsInARow) >= GiveUpAfter)
                     throw new PictureUnavailableException("Many pictures in a row could not be downloaded. Are you online?");
             }

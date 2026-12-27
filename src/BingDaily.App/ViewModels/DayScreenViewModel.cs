@@ -9,8 +9,9 @@ using CommunityToolkit.Mvvm.Input;
 namespace BingDaily.App.ViewModels;
 
 /// <summary>One day at a time: every different picture once, marked with what the history knows about it.</summary>
+/// <param name="onlyRecent">Goes back only as far as Bing's own feed, as the strip of recent days does; older days are for the archive.</param>
 public sealed partial class DayScreenViewModel(
-    DayService days, DayCatalog catalog, PictureLibrary library, PictureSaver saver, string picturesFolder, TimeProvider? clock = null) : ObservableObject
+    DayService days, DayCatalog catalog, PictureLibrary library, PictureSaver saver, string picturesFolder, TimeProvider? clock = null, bool onlyRecent = false) : ObservableObject
 {
     /// <summary>The first day the archive knows, for the US.</summary>
     public static readonly DateOnly FirstDay = new(2010, 1, 1);
@@ -76,9 +77,9 @@ public sealed partial class DayScreenViewModel(
             var wasOnToday = Date == _today;
             _today = Today;
             catalog.Refresh();
-            if (wasOnToday)
+            if (wasOnToday || Date < OldestDay)
             {
-                await GoToAsync(_today);
+                await GoToAsync(wasOnToday ? _today : OldestDay);
                 return;
             }
         }
@@ -88,7 +89,8 @@ public sealed partial class DayScreenViewModel(
     // Concurrent, so that one can browse on without waiting for each day to load.
     [RelayCommand(CanExecute = nameof(CanGoBack), AllowConcurrentExecutions = true)]
     private Task PreviousDayAsync() => GoToAsync(Date.AddDays(-1));
-    private bool CanGoBack => Date > FirstDay;
+    private bool CanGoBack => Date > OldestDay;
+    private DateOnly OldestDay => onlyRecent ? Today.AddDays(1 - BingSource.DaysAvailable) : FirstDay;
 
     [RelayCommand(CanExecute = nameof(CanGoForward), AllowConcurrentExecutions = true)]
     private Task NextDayAsync() => GoToAsync(Date.AddDays(1));
@@ -113,7 +115,7 @@ public sealed partial class DayScreenViewModel(
     /// <summary>Shows the day. Going to another day before this one has loaded abandons it.</summary>
     public async Task GoToAsync(DateOnly date)
     {
-        date = date < FirstDay ? FirstDay : date > Today ? Today : date;
+        date = date < OldestDay ? OldestDay : date > Today ? Today : date;
 
         _loading?.Cancel();
         var loading = _loading = new CancellationTokenSource();

@@ -323,7 +323,7 @@ public sealed class StorageTests : IDisposable
             return url.EndsWith(".json") ? "[]"u8.ToArray() : null;
         });
         var clock = new FakeClock(new DateTimeOffset(2026, 12, 25, 0, 0, 0, TimeSpan.Zero));
-        var catalog = new DayCatalog(new BingSource(http.Client()), new ArchiveSource(http.Client(), _data.Path, clock), clock);
+        var catalog = new DayCatalog(new BingSource(http.Client()), new ArchiveSource(http.Client(), _data.Path, clock), new PeapixSource(http.Client(), _data.Path), clock);
         var service = new DayService(catalog, new ImageDownloader(http.Client()), _library);
 
         var day = await service.GetDayAsync(new DateOnly(2025, 6, 1));

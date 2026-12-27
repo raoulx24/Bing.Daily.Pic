@@ -8,6 +8,25 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace BingDaily.App.ViewModels;
 
+/// <summary>One of the different pictures of a day, for its dot and for the details.</summary>
+/// <param name="country">The chosen one.</param>
+public sealed class ArchivePictureViewModel(DayPicture picture, Market country)
+{
+    public Market Country => country;
+    public bool IsCurrent { get; } = picture.Images.Any(i => i.Market == country);
+    public DayPicture Picture => picture;
+    public string Caption => picture.Images[0].Caption;
+    public IReadOnlyList<Market> Countries { get; } = Markets.InDisplayOrder(picture.Images.Select(i => i.Market));
+    public IReadOnlyList<Uri> ThumbnailUrls { get; } = ImageDownloader.DisplayUrls(picture.Images[0], 640).ToList();
+    public bool IsOwned => picture.Status.IsOwned;
+    public bool IsRejected => picture.Status.IsRejected && !IsOwned;
+
+    /// <summary>Also when and under which country it was saved, which may be another one.</summary>
+    public string StateText => !IsOwned ? IsRejected ? "Rejected" : "Not saved"
+        : picture.Status.Files.FirstOrDefault(f => f.Date is not null) is { Date: { } date } file
+            ? $"Have it: {date.ToString("d MMM yyyy", CultureInfo.InvariantCulture)} {file.Market?.Code}".TrimEnd() : "Have it";
+}
+
 /// <summary>A cell of the month calendar: what the chosen country showed that day. Cells outside the month have no date.</summary>
 public sealed partial class ArchiveDayViewModel(DateOnly? date, MarketImage? image, int savedCount) : ObservableObject
 {
@@ -40,7 +59,18 @@ public sealed partial class ArchiveDayViewModel(DateOnly? date, MarketImage? ima
         : SavedCount > 0 ? $"{SavedCount} from other countries"
         : HasNothing ? "Nothing saved" : "";
 
-    public string AccessibleName => date is null ? "" : $"{date.Value.ToString("d MMMM", CultureInfo.InvariantCulture)}, {Caption}, {Mark}";
+    /// <summary>All different pictures of the day, that of the chosen country first; empty until they are known.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSeveral), nameof(HasPictures), nameof(AccessibleName))]
+    public partial IReadOnlyList<ArchivePictureViewModel> Pictures { get; set; } = [];
+
+    public bool HasPictures => Pictures.Count > 0;
+
+    /// <summary>Not every country showed the same.</summary>
+    public bool HasSeveral => Pictures.Count > 1;
+
+    public string AccessibleName => date is null ? "" : $"{date.Value.ToString("d MMMM", CultureInfo.InvariantCulture)}, {Caption}, {Mark}"
+        + (HasSeveral ? $", {Pictures.Count} different pictures, {Pictures.Count(p => p.IsOwned)} saved" : "");
 }
 
 /// <summary>
@@ -48,7 +78,7 @@ public sealed partial class ArchiveDayViewModel(DateOnly? date, MarketImage? ima
 /// the last day of the month is at the top left.
 /// </summary>
 public sealed partial class ArchiveScreenViewModel(
-    DayCatalog catalog, DayService days, PictureLibrary library, TimeProvider? clock = null) : ObservableObject
+    DayCatalog catalog, DayService days, PictureLibrary library, TimeProvider? clock = null, MonthOverview? overview = null) : ObservableObject
 {
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private CancellationTokenSource? _loading;
@@ -134,16 +164,22 @@ public sealed partial class ArchiveScreenViewModel(
             if (failure is not null)
                 Problem = images.Count == 0 ? "The month could not be loaded. Are you online?" : "Some days could not be loaded.";
             else if (images.Count == 0)
-                Note = country.Code == "US" ? "No pictures are known for this month." : $"No pictures of {country.Name} are known for this month. Before April 2024 there are only those of the United States.";
+                Note = month.AddMonths(1) > DayCatalog.KnownSince(country) ? "No pictures are known for this month."
+                    : string.Create(CultureInfo.InvariantCulture, $"{country.Name}: pictures are known since {DayCatalog.KnownSince(country):MMMM yyyy}.");
 
             // The pictures are already on screen; what the history knows about them follows one by one.
             await Task.WhenAll(Cells.Where(c => c.Image is not null).ToList().Select(async cell =>
             {
                 var status = await Task.Run(() => days.IdentifyAsync(cell.Image!, ct), ct);
-                if (!ct.IsCancellationRequested)
-                    cell.Status = status;
+                if (ct.IsCancellationRequested)
+                    return;
+                cell.Status = status;
+                if (status is not null) // the others follow
+                    cell.Pictures = [new ArchivePictureViewModel(new DayPicture(status, [cell.Image!], []), country)];
             }));
             RefreshMarks();
+            if (images.Count > 0 || failure is null) // otherwise the others will hardly do better
+                await ShowOthersAsync(images, failure, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -154,6 +190,30 @@ public sealed partial class ArchiveScreenViewModel(
             if (_loading == loading)
                 IsLoading = false;
         }
+    }
+
+    /// <summary>Finds out which other pictures there were each day, because some countries had their own.</summary>
+    private async Task ShowOthersAsync(IReadOnlyList<MarketImage> shown, MarketFailure? failure, CancellationToken ct)
+    {
+        var (country, month) = (Country, Month);
+        var others = await Task.Run(() => Task.WhenAll(Markets.All.Where(m => m != country && month.AddMonths(1) > DayCatalog.KnownSince(m))
+            .Select(m => catalog.GetMonthAsync(m, month.Year, month.Month, ct))), ct);
+        ct.ThrowIfCancellationRequested();
+        var failed = others.Select(o => o.Failure).Append(failure).OfType<MarketFailure>().Select(f => f.Market).ToList();
+        if (failed.Count > 0 && !HasProblem)
+            Problem = "Could not load what these showed: " + string.Join(", ", failed.Select(m => m.Name));
+
+        var cells = Cells.Where(c => c.IsInMonth).ToDictionary(c => c.Date!.Value);
+        await foreach (var (date, pictures) in days.GetPicturesAsync([.. shown, .. others.SelectMany(o => o.Images)], ct))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (cells.TryGetValue(date, out var cell))
+                cell.Pictures = DayScreenViewModel.InDisplayOrder(pictures).OrderBy(p => p.Images.All(i => i.Market != country))
+                    .Select(p => new ArchivePictureViewModel(p, country)).ToList();
+        }
+        RefreshMarks(); // something may have been saved meanwhile
+        if (overview is not null)
+            await Task.Run(() => overview.Record(Markets.All.Except(failed).ToList(), month, [.. shown, .. others.SelectMany(o => o.Images)]), ct);
     }
 
     private void ShowCells(IReadOnlyList<MarketImage> images)
@@ -179,6 +239,9 @@ public sealed partial class ArchiveScreenViewModel(
             cell.SavedCount = saved.GetValueOrDefault(cell.Date!.Value);
             if (cell.Status is { } status)
                 cell.Status = library.FindStatus(status.PictureId);
+            if (cell.HasPictures)
+                cell.Pictures = cell.Pictures.Select(p => library.FindStatus(p.Picture.Status.PictureId) is { } now
+                    ? new ArchivePictureViewModel(p.Picture with { Status = now }, Country) : p).ToList();
         }
 
         var known = Cells.Where(c => c.Status is not null).ToList();

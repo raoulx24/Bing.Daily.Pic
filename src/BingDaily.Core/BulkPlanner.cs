@@ -26,34 +26,34 @@ public sealed record BulkPlan(IReadOnlyList<BulkPicture> Pictures, int Owned, in
 /// <summary>Finds out which pictures of a period are missing, each picture once. Saves nothing.</summary>
 public sealed class BulkPlanner(DayCatalog catalog, DayService days, PictureLibrary library, TimeProvider? clock = null)
 {
-    /// <summary>Earlier the archive has only the United States.</summary>
-    public static readonly DateOnly AllCountriesSince = new(2024, 4, 1);
-
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
     /// <summary>Everything that was shown in the period.</summary>
-    public async Task<BulkList> ListAsync(BulkRequest request, CancellationToken ct = default)
+    public async Task<BulkList> ListAsync(BulkRequest request, IProgress<(int Done, int Total)>? progress = null, CancellationToken ct = default)
     {
         var failures = 0;
         var today = DateOnly.FromDateTime(_clock.GetLocalNow().DateTime);
         var taken = request.OnlyEmptyDays ? library.GetFiles().Select(f => f.Date).OfType<DateOnly>().ToHashSet() : [];
-        var images = new List<MarketImage>();
+        var lists = new List<(DateOnly Month, Market Market)>();
         for (var month = request.From; month <= request.To && month <= today; month = month.AddMonths(1))
-        {
-            foreach (var market in request.Countries)
-            {
-                if (month < AllCountriesSince && market.Code != "US")
-                    continue;
-                var (shown, failure) = await catalog.GetMonthAsync(market, month.Year, month.Month, ct);
-                if (failure is not null)
-                    failures++;
-                images.AddRange(shown.Where(i => i.Date <= today && !taken.Contains(i.Date)));
-            }
-        }
+            lists.AddRange(request.Countries.Where(m => month.AddMonths(1) > DayCatalog.KnownSince(m)).Select(m => (month, m)));
 
-        // The archive has only full-size images from before 2024; later ones come small from Bing.
+        var loaded = new IReadOnlyList<MarketImage>[lists.Count];
+        var done = 0;
+        await Parallel.ForAsync(0, lists.Count, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct }, async (i, token) =>
+        {
+            var (month, market) = lists[i];
+            var (shown, failure) = await catalog.GetMonthAsync(market, month.Year, month.Month, token);
+            if (failure is not null)
+                Interlocked.Increment(ref failures);
+            loaded[i] = shown;
+            progress?.Report((Interlocked.Increment(ref done), lists.Count));
+        });
+        var images = loaded.SelectMany(l => l).Where(i => i.Date <= today && !taken.Contains(i.Date)).ToList();
+
+        // The archive has only full-size images of the US from before 2024; all others come small.
         var notSeen = images.Where(i => library.FindFingerprint(i.Key) is null).DistinctBy(i => i.Key).ToList();
-        return new BulkList(images, notSeen.Count, notSeen.Sum(i => i.BingId is null ? 0.75 : 0.05), failures);
+        return new BulkList(images, notSeen.Count, notSeen.Sum(i => ImageDownloader.HasThumbnail(i) ? 0.05 : 0.75), failures);
     }
 
     /// <summary>Which pictures of the list are missing.</summary>
@@ -62,13 +62,25 @@ public sealed class BulkPlanner(DayCatalog catalog, DayService days, PictureLibr
         var (images, failures) = (list.Images, list.Failures);
         var found = new ConcurrentBag<(MarketImage Image, PictureStatus Status, PictureStatus? Similar)>();
         var done = 0;
-        await Parallel.ForEachAsync(images, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct }, async (image, token) =>
+        // Countries often share an image; it is looked at once, and for the others only recorded.
+        await Parallel.ForEachAsync(images.GroupBy(i => i.Key), new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct }, async (same, token) =>
         {
-            if (await days.ExamineAsync(image, IsWanted, token) is { } result)
-                found.Add((image, result.Status, result.Similar));
-            else
-                Interlocked.Increment(ref failures);
-            progress?.Report((Interlocked.Increment(ref done), images.Count));
+            PictureStatus? similar = null;
+            var isFirst = true;
+            foreach (var image in same)
+            {
+                var result = isFirst ? await days.ExamineAsync(image, IsWanted, token) : await days.IdentifyAsync(image, token) is { } known ? (known, similar) : null;
+                if (result is { } value)
+                {
+                    (isFirst, similar) = (false, value.Similar);
+                    found.Add((image, value.Status, value.Similar));
+                }
+                else
+                {
+                    Interlocked.Increment(ref failures);
+                }
+                progress?.Report((Interlocked.Increment(ref done), images.Count));
+            }
         });
 
         var pictures = found.GroupBy(f => f.Status.PictureId).ToList();

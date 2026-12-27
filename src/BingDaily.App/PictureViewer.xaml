@@ -45,6 +45,13 @@
                             <TextBlock Text="{x:Bind Picture.Copyright, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{ThemeResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
                             <local:CopyButton What="copyright" Text="{x:Bind Picture.Copyright, Mode=OneWay}" />
                         </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8" Visibility="{x:Bind local:Show.If(Picture.HasSourcePage), Mode=OneWay}">
+                            <HyperlinkButton NavigateUri="{x:Bind Picture.SourcePage, Mode=OneWay}" Padding="0" VerticalAlignment="Center" ToolTipService.ToolTip="Open the page of that month">
+                                <TextBlock Text="Source: Peapix" Style="{ThemeResource CaptionTextBlockStyle}" />
+                            </HyperlinkButton>
+                            <TextBlock Text="{x:Bind Preview.PixelSize, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{ThemeResource CaptionTextBlockStyle}" VerticalAlignment="Center"
+                                       ToolTipService.ToolTip="How large the picture is" />
+                        </StackPanel>
                     </StackPanel>
                 </Grid>
 
@@ -60,8 +67,7 @@
                         <Button Content="See that day" Click="OnDayClick" Visibility="{x:Bind local:Show.If(OffersDay), Mode=OneWay}" />
                         <Button Content="Show in folder" Click="OnFolderClick" Visibility="{x:Bind local:Show.If(Picture.IsOwned), Mode=OneWay}" />
                         <Button Content="{x:Bind Picture.RejectText, Mode=OneWay}" Command="{x:Bind Picture.ToggleRejectedCommand, Mode=OneWay}" Visibility="{x:Bind local:Show.IfNot(Picture.IsOwned), Mode=OneWay}" />
-                        <local:SaveSizeButton x:Name="SaveSize" Visibility="{x:Bind local:Show.IfNot(Picture.IsOwned), Mode=OneWay}" />
-                        <Button Content="Save" Command="{x:Bind Picture.SaveCommand, Mode=OneWay}" Visibility="{x:Bind local:Show.IfNot(Picture.IsOwned), Mode=OneWay}" Style="{ThemeResource AccentButtonStyle}" />
+                        <local:SaveButton Command="{x:Bind Picture.SaveCommand, Mode=OneWay}" Visibility="{x:Bind local:Show.IfNot(Picture.IsOwned), Mode=OneWay}" />
                     </StackPanel>
                     <TextBlock Text="{x:Bind Picture.Error, Mode=OneWay}" Foreground="{ThemeResource SystemFillColorCriticalBrush}" TextWrapping="Wrap" MaxWidth="420" MaxLines="3"
                                HorizontalAlignment="Right" Visibility="{x:Bind local:Show.If(Picture.HasError), Mode=OneWay}" />

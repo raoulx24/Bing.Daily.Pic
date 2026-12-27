@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using BingDaily.Core.Matching;
 using BingDaily.Core.Sources;
 using BingDaily.Core.Storage;
@@ -12,6 +13,9 @@ public sealed record Day(DateOnly Date, IReadOnlyList<DayPicture> Pictures, IRea
 /// <summary>Turns a day's listing into distinct pictures, matched against the history.</summary>
 public sealed class DayService(DayCatalog catalog, ImageDownloader downloader, PictureLibrary library, CropFinder? crops = null)
 {
+    /// <summary>Pictures that no known one looked like, with the version of the library at that time.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<long, int> _nothingSimilar = new();
+
     public async Task<Day> GetDayAsync(DateOnly date, CancellationToken ct = default)
     {
         var listing = await catalog.GetDayAsync(date, ct);
@@ -19,7 +23,9 @@ public sealed class DayService(DayCatalog catalog, ImageDownloader downloader, P
         var identified = new List<(MarketImage Image, long PictureId)>();
         var possible = new Dictionary<long, HashSet<long>>();
 
-        var fingerprints = await Task.WhenAll(listing.Images.Select(i => GetFingerprintAsync(i, ct)));
+        // Countries often share an image, which needs to be downloaded only once.
+        var byKey = listing.Images.DistinctBy(i => i.Key).ToDictionary(i => i.Key, i => GetFingerprintAsync(i, ct));
+        var fingerprints = await Task.WhenAll(listing.Images.Select(async i => (await byKey[i.Key]) with { Image = i }));
         foreach (var (image, fingerprint, error, content) in fingerprints.OrderBy(f => Markets.NamingRank(f.Image.Market)))
         {
             if (fingerprint is null)
@@ -40,6 +46,60 @@ public sealed class DayService(DayCatalog catalog, ImageDownloader downloader, P
         return new Day(date, pictures, failures);
     }
 
+    /// <summary>
+    /// The different pictures of each day of a month, with the countries that had them; each day as soon as it is known.
+    /// Does not look for possibly similar ones: that is for when the day is opened.
+    /// </summary>
+    /// <param name="images">What the markets showed.</param>
+    public async IAsyncEnumerable<(DateOnly Date, IReadOnlyList<DayPicture> Pictures)> GetPicturesAsync(
+        IReadOnlyList<MarketImage> images, [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        using var limit = new SemaphoreSlim(4, 4);
+        var running = images.GroupBy(i => i.Date).OrderByDescending(d => d.Key).Select(day => Task.Run(async () =>
+        {
+            await limit.WaitAsync(ct);
+            try
+            {
+                return (day.Key, await GetPicturesOfDayAsync(day.ToList(), ct));
+            }
+            finally
+            {
+                limit.Release();
+            }
+        }, ct)).ToList();
+        try
+        {
+            await foreach (var done in Task.WhenEach(running).WithCancellation(ct))
+                yield return await done;
+        }
+        finally
+        {
+            await Task.WhenAll(running).ContinueWith(_ => { }, TaskScheduler.Default); // they still use the limit
+        }
+    }
+
+    private async Task<IReadOnlyList<DayPicture>> GetPicturesOfDayAsync(IReadOnlyList<MarketImage> images, CancellationToken ct)
+    {
+        var identified = new List<(MarketImage Image, long PictureId)>();
+        // The same picture has the same name in every country, OHR.HimejiCastle_EN-GB123 and OHR.HimejiCastle_EN-US456, so one look is enough.
+        foreach (var same in images.OrderBy(i => Markets.NamingRank(i.Market)).GroupBy(i => i.BingId?.Split('_')[0] ?? i.Key))
+        {
+            Fingerprint? fingerprint = null;
+            foreach (var image in same.OrderBy(i => library.FindFingerprint(i.Key) is null))
+                if ((fingerprint = (await GetFingerprintAsync(image, ct)).Fingerprint) is not null)
+                    break;
+            if (fingerprint is not { } found)
+                continue;
+            var id = library.Resolve(found).PictureId;
+            foreach (var image in same)
+            {
+                library.RecordAppearance(image, id);
+                identified.Add((image, id));
+            }
+        }
+        return identified.GroupBy(i => i.PictureId, i => i.Image).Select(g => new DayPicture(library.GetStatus(g.Key), g.ToList(), [])).ToList();
+    }
+
     /// <summary>Finds the picture that an image shows and records where it was shown; null when it cannot be downloaded.</summary>
     public async Task<PictureStatus?> IdentifyAsync(MarketImage image, CancellationToken ct = default)
     {
@@ -56,7 +116,7 @@ public sealed class DayService(DayCatalog catalog, ImageDownloader downloader, P
 
     /// <summary>
     /// Like <see cref="IdentifyAsync"/>, and for pictures that are wanted also looks for a known one that may be the same: one that
-    /// looks alike, or a saved one in another crop.
+    /// looks alike, or a saved one in another crop. That is remembered, and not looked for again while nothing has changed.
     /// </summary>
     public async Task<(PictureStatus Status, PictureStatus? Similar)?> ExamineAsync(MarketImage image, Func<PictureStatus, bool> isWanted, CancellationToken ct = default)
     {
@@ -68,9 +128,32 @@ public sealed class DayService(DayCatalog catalog, ImageDownloader downloader, P
         var status = library.GetStatus(match.PictureId);
         if (!isWanted(status))
             return (status, null);
+        if (library.FindSimilar(match.PictureId) is { } asked)
+            return (status, asked);
+        var version = library.Version;
+        if (_nothingSimilar.TryGetValue(match.PictureId, out var lookedAt) && lookedAt == version)
+            return (status, null);
+
+        content ??= await TryGetThumbnailAsync(image, ct);
         var decided = match.PossiblySame.Where(id => library.FindStatus(id) is { IsOwned: true } or { IsRejected: true }).ToList();
         var similar = (await RuleOutDifferentAsync(match.PictureId, decided, image, content, ct)).Select(library.FindStatus).FirstOrDefault();
-        return (status, similar ?? await FindOtherCropAsync(match.PictureId, image, ct, content));
+        similar ??= await FindOtherCropAsync(match.PictureId, image, ct, content);
+        library.RememberSimilar(match.PictureId, similar?.PictureId);
+        if (similar is null && content is not null)
+            _nothingSimilar[match.PictureId] = version;
+        return (status, similar);
+    }
+
+    private async Task<byte[]?> TryGetThumbnailAsync(MarketImage image, CancellationToken ct)
+    {
+        try
+        {
+            return await downloader.GetThumbnailAsync(image, ct);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested && e is HttpRequestException or OperationCanceledException or InvalidDataException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

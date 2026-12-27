@@ -87,7 +87,7 @@ public sealed partial class NamesScreenViewModel(
             .SelectMany(p => p.Status.Files, (p, file) => (p.Status, p.Images, File: file))
             .Where(p => p.File is { Market: { Language: not "en" }, Date: not null })
             .Select(p => new NameViewModel(new PictureViewModel(p.Status, p.Images, null, library, saver, picturesFolder) { PrefersFile = true }, p.File,
-                ForeignCaption.IsForeign(PictureFileName.GetCaption(p.File.Path), p.File.Market!, p.File.Date)))
+                !p.File.IsNameSettled && ForeignCaption.IsForeign(PictureFileName.GetCaption(p.File.Path), p.File.Market!, p.File.Date)))
             .OrderByDescending(n => n.File.Date).ThenBy(n => n.File.Path, StringComparer.Ordinal)
             .ToList());
         foreach (var name in names)
@@ -112,7 +112,7 @@ public sealed partial class NamesScreenViewModel(
     {
         foreach (var name in _all)
         {
-            if (name.NewName.Length > 0)
+            if (name.CanBeChosen)
                 _suggestions[name.File.Path] = (name.NewName, name.Source, name.IsChosen);
             else
                 _suggestions.Remove(name.File.Path);
@@ -230,7 +230,7 @@ public sealed partial class NamesScreenViewModel(
             return false;
         IsBusy = true;
         var names = Untranslated;
-        var done = 0;
+        int done = 0, unchanged = 0;
         try
         {
             foreach (var batch in names.GroupBy(n => n.File.Market!).SelectMany(g => g.Chunk(AzureTranslator.BatchSize)))
@@ -239,11 +239,24 @@ public sealed partial class NamesScreenViewModel(
                 var market = batch[0].File.Market!;
                 var texts = batch.Select(n => ForeignCaption.Prepare(n.OldName, market)).ToList();
                 var translated = await translator.ToEnglishAsync(texts, market.Language, account);
+                var english = new List<string>();
                 foreach (var (name, text) in batch.Zip(translated))
-                    name.Suggest(ForeignCaption.Tidy(text), NameViewModel.FromAzure, choose: true);
+                {
+                    var title = ForeignCaption.Tidy(text);
+                    // What counts is the file name that would come out.
+                    if (title.Length > 0 && PictureFileName.GetCaption(PictureFileName.Create(name.File.Date!.Value, market, title)) == name.OldName)
+                    {
+                        title = name.OldName;
+                        english.Add(name.File.Path);
+                    }
+                    name.Suggest(title, NameViewModel.FromAzure, choose: true);
+                }
+                library.NoteEnglishNames(english);
+                unchanged += english.Count;
                 done += batch.Length;
             }
-            Message = string.Create(CultureInfo.InvariantCulture, $"Translated {done:N0} names. Look through them, then rename.");
+            Message = string.Create(CultureInfo.InvariantCulture, $"Translated {done:N0} names. Look through them, then rename.")
+                + (unchanged > 0 ? string.Create(CultureInfo.InvariantCulture, $" {unchanged:N0} stay as they are and will not be listed again.") : "");
             return true;
         }
         catch (TranslationException e)

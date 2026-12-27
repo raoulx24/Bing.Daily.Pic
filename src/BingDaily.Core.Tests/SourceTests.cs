@@ -110,7 +110,7 @@ public class SourceTests
         using var folder = new TempFolder();
         var http = new FakeHttp(_ => null) { Offline = true };
         var archive = Archive(http, folder, out var clock);
-        var day = await new DayCatalog(new BingSource(http.Client()), archive, clock).GetDayAsync(new DateOnly(2026, 12, 25));
+        var day = await new DayCatalog(new BingSource(http.Client()), archive, new PeapixSource(http.Client(), folder.Path), clock).GetDayAsync(new DateOnly(2026, 12, 25));
 
         Assert.Empty(day.Images);
         Assert.Equal(Markets.All.Count, day.Failures.Count);
@@ -122,7 +122,7 @@ public class SourceTests
         using var folder = new TempFolder();
         var http = new FakeHttp(_ => Json("[]"));
         var archive = Archive(http, folder, out var clock);
-        await new DayCatalog(new BingSource(http.Client()), archive, clock).GetDayAsync(new DateOnly(2026, 11, 1));
+        await new DayCatalog(new BingSource(http.Client()), archive, new PeapixSource(http.Client(), folder.Path), clock).GetDayAsync(new DateOnly(2026, 11, 1));
 
         Assert.All(http.Requests, r => Assert.StartsWith("https://bing.npanuhin.me/", r));
     }

@@ -39,12 +39,6 @@ public sealed partial class PictureViewer : INotifyPropertyChanged
     public event Action<DateOnly>? DayRequested;
     public event Action<bool>? IsOpenChanged;
 
-    public SaveSizeViewModel? SaveSizeChoice
-    {
-        get => SaveSize.Choice;
-        set => SaveSize.Choice = value;
-    }
-
     public PictureViewModel? Picture { get; private set; }
     public bool OffersDay => _request?.OffersDay == true;
 
@@ -152,7 +146,7 @@ public sealed partial class PictureViewer : INotifyPropertyChanged
         }
         switch (e.Key)
         {
-            case VirtualKey.Space or VirtualKey.Enter when e.OriginalSource is ButtonBase:
+            case VirtualKey.Space or VirtualKey.Enter when e.OriginalSource is ButtonBase or SplitButton:
                 return;
             case VirtualKey.Escape or VirtualKey.Space:
                 Close();

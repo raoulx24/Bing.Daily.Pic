@@ -85,6 +85,16 @@ public sealed partial class SteadyImage : UserControl
         set => SetValue(SharpUrlsProperty, value);
     }
 
+    public static readonly DependencyProperty PixelSizeProperty = DependencyProperty.Register(
+        nameof(PixelSize), typeof(string), typeof(SteadyImage), new PropertyMetadata(""));
+
+    /// <summary>The size of the image on screen, e.g. "1366 × 768"; empty while there is none.</summary>
+    public string PixelSize
+    {
+        get => (string)GetValue(PixelSizeProperty);
+        private set => SetValue(PixelSizeProperty, value);
+    }
+
     private double PixelsPerUnit => XamlRoot?.RasterizationScale ?? 1;
 
     /// <summary>For the keyboard: zooms at the middle.</summary>
@@ -161,6 +171,7 @@ public sealed partial class SteadyImage : UserControl
     private void ShowPicture()
     {
         _isSharpened = false;
+        PixelSize = "";
         ResetZoom();
         Load(Urls, 0);
     }
@@ -205,6 +216,7 @@ public sealed partial class SteadyImage : UserControl
             image.Opacity = 1;
             _shown = image;
             _coming = null;
+            PixelSize = $"{bitmap.PixelWidth} × {bitmap.PixelHeight}";
             _zoom.SetPicture(Math.Max(1, bitmap.PixelWidth), Math.Max(1, bitmap.PixelHeight));
             Draw();
         };

@@ -32,7 +32,7 @@ public sealed class ArchiveAndCollectionTests : IDisposable
             return url.EndsWith(".json") ? "[]"u8.ToArray() : null;
         });
         var clock = new FakeClock(new DateTimeOffset(2026, 12, 25, 12, 0, 0, TimeSpan.Zero));
-        var catalog = new DayCatalog(new BingSource(_http.Client()), new ArchiveSource(_http.Client(), _data.Path, clock), clock);
+        var catalog = new DayCatalog(new BingSource(_http.Client()), new ArchiveSource(_http.Client(), _data.Path, clock), new PeapixSource(_http.Client(), _data.Path), clock);
         var downloader = new ImageDownloader(_http.Client());
         var days = new DayService(catalog, downloader, _library);
         _archive = new ArchiveScreenViewModel(catalog, days, _library, clock);
@@ -71,6 +71,31 @@ public sealed class ArchiveAndCollectionTests : IDisposable
     }
 
     [Fact]
+    public async Task Days_with_different_pictures_show_what_is_known_about_each()
+    {
+        Write("2025.01.01 US.Seen before.jpg", 9);
+        await Index();
+        await ShowNovember();
+
+        var first = _archive.Cells[^1];
+        Assert.Equal(["ROW caption 1", "GB caption 9"], first.Pictures.Select(p => p.Caption));
+        Assert.Equal([true, false], first.Pictures.Select(p => p.IsCurrent));
+        Assert.Equal(["Not saved", "Have it: 1 Jan 2025 US"], first.Pictures.Select(p => p.StateText));
+        Assert.EndsWith("2 different pictures, 1 saved", first.AccessibleName);
+        Assert.False(_archive.Cells[^2].HasSeveral);
+        Assert.False(_archive.IsLoading);
+
+        _library.SetRejected(first.Pictures[0].Picture.Status.PictureId, DateTimeOffset.Now);
+        await _archive.ShowAsync();
+        Assert.True(first.Pictures[0].IsRejected);
+
+        await _archive.ChooseCountryAsync(Markets.Find("GB")!);
+        Assert.Equal(["GB caption 9", "ROW caption 1"], _archive.Cells[^1].Pictures.Select(p => p.Caption)); // the chosen country first
+        Assert.Equal("ROW caption 2", Assert.Single(_archive.Cells[^2].Pictures).Caption); // GB had nothing, others did
+        Assert.False(_archive.Cells[^2].Pictures[0].IsCurrent);
+    }
+
+    [Fact]
     public async Task Starts_with_this_month_and_does_not_go_further()
     {
         await _archive.ShowAsync();
@@ -78,7 +103,7 @@ public sealed class ArchiveAndCollectionTests : IDisposable
         Assert.False(_archive.NextMonthCommand.CanExecute(null));
         await _archive.ChooseYearAsync(2010);
         Assert.Equal("December 2010", _archive.Title);
-        Assert.Contains("only those of the United States", _archive.Note);
+        Assert.Equal("Global: pictures are known since April 2024.", _archive.Note);
         Assert.Equal((2026, 2010), (_archive.Years[0], _archive.Years[^1]));
     }
 

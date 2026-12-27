@@ -68,21 +68,22 @@ public partial class App
         var http = SourceHttp.CreateClient();
         var downloader = new ImageDownloader(http);
         var archive = new ArchiveSource(http, AppSettings.CacheFolder);
-        var catalog = new DayCatalog(new BingSource(http), archive);
+        var catalog = new DayCatalog(new BingSource(http), archive, new PeapixSource(http, AppSettings.CacheFolder));
         var crops = new CropFinder(library, picturesFolder, Path.Combine(AppSettings.CacheFolder, "previews.db"));
         window.Closed += (_, _) => crops.Dispose();
         var days = new DayService(catalog, downloader, library, crops);
+        var overview = new MonthOverview(catalog, days, library, Path.Combine(AppSettings.CacheFolder, "checked months.json"));
         var saver = new PictureSaver(library, downloader, picturesFolder);
         var names = new NamesScreenViewModel(library, saver, new PictureRenamer(library, picturesFolder), new EnglishTitles(archive, days, library),
             new AzureTranslator(http), new WindowsAccountStore(), picturesFolder);
         window.Closed += (_, _) => names.StopSearch();
         var saveSize = new SaveSizeViewModel(saver, store);
-        var download = new DownloadScreenViewModel(new BulkPlanner(catalog, days, library), new BulkSaver(library, saver, picturesFolder, MoveToRecycleBin),
+        var download = new DownloadScreenViewModel(new BulkPlanner(catalog, days, library), overview, new BulkSaver(library, saver, picturesFolder, MoveToRecycleBin),
             days, library, saver, saveSize, picturesFolder);
         return window.StartAsync(
+            new DayScreenViewModel(days, catalog, library, saver, picturesFolder, onlyRecent: true),
             new DayScreenViewModel(days, catalog, library, saver, picturesFolder),
-            new DayScreenViewModel(days, catalog, library, saver, picturesFolder),
-            new ArchiveScreenViewModel(catalog, days, library),
+            new ArchiveScreenViewModel(catalog, days, library, overview: overview),
             new CollectionScreenViewModel(catalog, days, library, saver, picturesFolder, store),
             names,
             download,

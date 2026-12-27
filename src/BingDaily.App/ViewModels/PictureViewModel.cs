@@ -27,6 +27,10 @@ public sealed partial class PictureViewModel(
 
     public string Headline => Main?.Headline ?? "";
     public string Copyright => Main?.Copyright ?? "";
+    /// <summary>The page the picture comes from, when that is a site that wants to be named; otherwise null.</summary>
+    public Uri? SourcePage => Main is { } main && PeapixSource.IsFrom(main) ? PeapixSource.PageOf(main) : null;
+    public bool HasSourcePage => SourcePage is not null;
+
     public string Description => SameLanguage.Select(i => i.Description).FirstOrDefault(d => !string.IsNullOrWhiteSpace(d)) ?? "";
     public string Countries => string.Join("  ", CountryList.Select(m => m.Code));
     public IReadOnlyList<Market> CountryList => Markets.InDisplayOrder(_images.Select(i => i.Market));
@@ -78,7 +82,7 @@ public sealed partial class PictureViewModel(
     {
         var hadImages = HasImages;
         _images = images;
-        foreach (var name in (string[])[nameof(Caption), nameof(Headline), nameof(Copyright), nameof(Description), nameof(Countries), nameof(CountryNames), nameof(CountryList), nameof(HasNoDescription), nameof(SharpUrls)])
+        foreach (var name in (string[])[nameof(Caption), nameof(Headline), nameof(Copyright), nameof(Description), nameof(Countries), nameof(CountryNames), nameof(CountryList), nameof(HasNoDescription), nameof(SharpUrls), nameof(SourcePage), nameof(HasSourcePage)])
             OnPropertyChanged(name);
         if (!hadImages && FileUrl is null) // otherwise the picture on screen would needlessly be loaded again
             OnPropertyChanged(nameof(PreviewUrls));
@@ -100,21 +104,24 @@ public sealed partial class PictureViewModel(
         }
     }
 
-    /// <summary>Bing's own feed has no descriptions; gets the one from the archive, if it has it already.</summary>
+    /// <summary>Bing's own feed and the lists of Peapix have no descriptions; gets the one from the archive or the picture's own page.</summary>
     public async Task FindDescriptionAsync(DayCatalog catalog)
     {
         foreach (var image in SameLanguage.ToList())
         {
             var found = await Task.Run(() => catalog.FindAsync(image.Market, image.Date));
-            if (found?.Key != image.Key || string.IsNullOrWhiteSpace(found.Description))
+            if (found?.Key != image.Key)
                 continue;
-            SetImages(_images.Select(i => i == image ? i with { Description = found.Description } : i).ToList());
-            return;
+            var better = image with { Description = found.Description, Copyright = string.IsNullOrWhiteSpace(image.Copyright) ? found.Copyright : image.Copyright };
+            if (better != image)
+                SetImages(_images.Select(i => i == image ? better : i).ToList());
+            if (Description.Length > 0)
+                return;
         }
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsOwned), nameof(HasSimilar), nameof(IsRejected), nameof(OwnedText), nameof(OwnedShort), nameof(ImageOpacity), nameof(RejectText), nameof(CanSave), nameof(FilePath), nameof(FileText))]
+    [NotifyPropertyChangedFor(nameof(IsOwned), nameof(HasSimilar), nameof(AsksSimilar), nameof(IsSimilarForLater), nameof(IsRejected), nameof(OwnedText), nameof(OwnedShort), nameof(ImageOpacity), nameof(RejectText), nameof(CanSave), nameof(FilePath), nameof(FileText))]
     [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
     public partial PictureStatus Status { get; private set; } = status;
 
@@ -148,9 +155,21 @@ public sealed partial class PictureViewModel(
 
     /// <summary>A known picture that looks similar; the user should say whether it is the same.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasSimilar))]
+    [NotifyPropertyChangedFor(nameof(HasSimilar), nameof(AsksSimilar), nameof(IsSimilarForLater), nameof(SimilarUrls), nameof(SimilarCaption))]
     public partial PictureStatus? Similar { get; private set; } = similar;
     public bool HasSimilar => Similar is not null && !IsOwned;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AsksSimilar), nameof(IsSimilarForLater))]
+    private partial bool IsPostponed { get; set; }
+
+    /// <summary>Shows both side by side, with the question whether they are the same.</summary>
+    public bool AsksSimilar => HasSimilar && !IsPostponed;
+
+    /// <summary>The user did not want to decide yet.</summary>
+    public bool IsSimilarForLater => HasSimilar && IsPostponed;
+
+    public void AskSimilar(bool isLater) => IsPostponed = isLater;
 
     /// <summary>Where to find an image of the similar picture: the saved file, or else online.</summary>
     public IReadOnlyList<Uri> SimilarUrls => Similar is not { } known ? [] :
@@ -162,7 +181,7 @@ public sealed partial class PictureViewModel(
             .FirstOrDefault() ?? "";
 
     /// <summary>What it still looks like after the user said that it is not the last one.</summary>
-    public void SetSimilar(PictureStatus? similar) => Similar = similar;
+    public void SetSimilar(PictureStatus? similar) => (Similar, IsPostponed) = (similar, false);
 
     /// <summary>Looks for the same photo in another crop, unless the user has decided about this picture already.</summary>
     public async Task FindOtherCropAsync(DayService days, CancellationToken ct)
@@ -185,7 +204,7 @@ public sealed partial class PictureViewModel(
         }
         catch (Exception e) when (e is PictureUnavailableException or IOException or UnauthorizedAccessException)
         {
-            Error = "Not saved: " + e.Message.Split('\n')[0];
+            Error = "Not saved: " + (e is PictureUnavailableException unavailable ? $"{unavailable.Reason}\n{e.Message}" : e.Message.Split('\n')[0]);
         }
         finally
         {
@@ -205,7 +224,7 @@ public sealed partial class PictureViewModel(
     }
 
     /// <summary>Reads again what the library knows, e.g. after files were added or deleted.</summary>
-    public void Refresh() => Status = library.GetStatus(PictureId);
+    public void Refresh() => Status = library.FindStatus(PictureId) ?? Status; // it may have been merged with another
 
     private static string Describe(LibraryFile file) =>
         file.Date is { } date ? $"{date.ToString("d MMM yyyy", CultureInfo.InvariantCulture)} {file.Market?.Code}".TrimEnd() : file.Path;

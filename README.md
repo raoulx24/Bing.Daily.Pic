@@ -7,9 +7,9 @@ It also knows that different countries often get different pictures, so you can 
 
 ## What it does
 
-- **Daily**: see what each country showed on a given day. Save the good ones (`S`), reject the others (`R`).
-- **Download many**: fill in the gaps for a month, a year, or everything since 2010. There's an undo, which sends the last download to the recycle bin.
-- **Archive**: browse by month and search.
+- **Daily**: see what each country showed on each of the last 15 days (older ones are in the Archive). Save the good ones (`S`), reject the others (`R`).
+- **Download many**: an overview of how much is missing in each month since 2010. Select some months, a year or everything, and look at the missing pictures first or download them right away. There's an undo, which sends the last download to the recycle bin.
+- **Archive**: browse a country by month. There is a dot for each different picture of a day: filled if you have it, hollow if not, crossed if rejected, and with a line below for the chosen country. Point at the day to see them all.
 - **Collection**: everything you've saved (or rejected).
 - **Names**: give pictures with foreign captions an English name. It first looks for Bing's own English title, and can use Azure Translator for the rest (optional, bring your own key).
 
@@ -65,6 +65,6 @@ Want to try things without touching your real history? Point the `BING_DAILY_DAT
 
 ## Thanks, and the small print
 
-Recent pictures come from Bing's own (unofficial) feed, which only goes back about two weeks. Older ones come from the [Bing Wallpaper Archive](https://bing.npanuhin.me). Before April 2024, "Download many" only has the United States.
+Recent pictures come from Bing's own (unofficial) feed, which only goes back about two weeks. Older ones come from the [Bing Wallpaper Archive](https://bing.npanuhin.me), and those of other countries from before April 2024 from [Peapix](https://peapix.com). Not every country goes back to 2010: France starts in 2011, India in 2018, Spain in 2019, Italy and Brazil in 2022, and the global picture in 2024. Pictures from before 2017 are small, because Bing's were.
 
 This is a personal project, not affiliated with Microsoft. The pictures belong to their photographers, agencies and owners, so enjoy them on your desktop, not in your ad campaign.

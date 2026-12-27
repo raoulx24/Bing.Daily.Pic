@@ -36,12 +36,13 @@ public sealed class PictureSaver(PictureLibrary library, ImageDownloader downloa
 
     private async Task<(LibraryFile File, bool IsNew)> SaveOneAsync(long pictureId, IReadOnlyList<MarketImage> images, CancellationToken ct)
     {
-        var existing = library.GetStatus(pictureId).Files.FirstOrDefault(f => File.Exists(Path.Combine(picturesFolder, f.Path)));
-        if (existing is not null)
+        if (FindFile(pictureId) is { } existing)
             return (existing, false);
 
         var ordered = images.OrderBy(i => Markets.NamingRank(i.Market)).ToList();
         var (content, info) = await DownloadAsync(pictureId, ordered, Size, ct);
+        if (FindFile(pictureId) is { } known) // it turned out to be one that is there already
+            return (known, false);
 
         Directory.CreateDirectory(picturesFolder);
         var named = ordered[0];
@@ -62,9 +63,11 @@ public sealed class PictureSaver(PictureLibrary library, ImageDownloader downloa
         }
     }
 
+    private LibraryFile? FindFile(long pictureId) => library.GetStatus(pictureId).Files.FirstOrDefault(f => File.Exists(Path.Combine(picturesFolder, f.Path)));
+
     private async Task<(byte[], PictureInfo)> DownloadAsync(long pictureId, List<MarketImage> images, SaveSize size, CancellationToken ct)
     {
-        var problems = new List<string>();
+        var problems = new List<(Uri Url, string Reason)>();
         // The wanted size from any market before settling for another one.
         var urls = images.SelectMany(i => ImageDownloader.SaveUrls(i, size).Select((url, rank) => (url, rank))).OrderBy(u => u.rank).Select(u => u.url).Distinct();
         foreach (var url in urls)
@@ -76,20 +79,28 @@ public sealed class PictureSaver(PictureLibrary library, ImageDownloader downloa
                 // Bing replaces images it no longer has with a dummy one, so check that this really is the picture.
                 if (library.IsPicture(pictureId, info.Fingerprint))
                     return (content, info);
-                // Fine patterns such as leaves can change the fingerprint a bit from one size to another.
-                if (library.IsPicture(pictureId, info.Fingerprint, Fingerprint.UnsureLimit) && await LooksSameAsync(content))
+                // Fine patterns such as leaves can change the fingerprint a bit from one size to another, and black areas a lot.
+                if (await LooksSameAsync(content))
                 {
-                    library.AddFingerprint(pictureId, info.Fingerprint);
+                    var other = library.Find(info.Fingerprint);
+                    if (other is { } saved && !library.AreDifferent(pictureId, saved) && FindFile(saved) is not null)
+                        library.ConfirmSame(pictureId, saved); // the small version only seemed to be a new picture
+                    else
+                        library.AddFingerprint(pictureId, info.Fingerprint);
                     return (content, info);
                 }
-                problems.Add($"{url}: a different picture");
+                problems.Add((url, "Another picture is there"));
             }
             catch (Exception e) when (!ct.IsCancellationRequested && e is HttpRequestException or OperationCanceledException or InvalidDataException)
             {
-                problems.Add($"{url}: {e.Message}");
+                problems.Add((url, GetReason(e)));
             }
         }
-        throw new PictureUnavailableException("The picture could not be downloaded.\n" + string.Join("\n", problems));
+        // That another picture is there says more than that further addresses do not exist.
+        throw new PictureUnavailableException("The picture could not be downloaded.\n" + string.Join("\n", problems.Select(p => $"{p.Reason}: {p.Url}")))
+        {
+            Reason = problems.OrderBy(p => p.Reason.StartsWith("Not there", StringComparison.Ordinal)).Select(p => p.Reason).FirstOrDefault() ?? "No address known",
+        };
 
         async Task<bool> LooksSameAsync(byte[] content)
         {
@@ -99,6 +110,15 @@ public sealed class PictureSaver(PictureLibrary library, ImageDownloader downloa
                 CropMatcher.CreatePreview(await downloader.GetThumbnailAsync(shown, ct)), CropMatcher.CreatePreview(content)) >= CropMatcher.SameFrom, ct);
         }
     }
+
+    private static string GetReason(Exception e) => e switch
+    {
+        HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Gone } => "Not there any more (404)",
+        HttpRequestException { StatusCode: { } status } => $"The site refused it ({(int)status})",
+        HttpRequestException => "No connection",
+        OperationCanceledException => "It took too long",
+        _ => "The file is damaged",
+    };
 
     private string MoveToFreeName(string temp, string name)
     {
@@ -121,4 +141,9 @@ public sealed class PictureSaver(PictureLibrary library, ImageDownloader downloa
     }
 }
 
-public sealed class PictureUnavailableException(string message) : Exception(message);
+/// <param name="message">With a line for each address that was tried.</param>
+public sealed class PictureUnavailableException(string message) : Exception(message)
+{
+    /// <summary>In a few words.</summary>
+    public string Reason { get; init; } = message;
+}
